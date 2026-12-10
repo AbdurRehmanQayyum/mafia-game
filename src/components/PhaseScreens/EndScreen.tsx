@@ -1,9 +1,9 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { Flag } from "lucide-react";
 import { ANNOUNCEMENT_ICONS } from "@/components/announcementIcons";
 import { Avatar } from "@/components/Avatar";
-import { CloseRoomButton } from "@/components/CloseRoomButton";
 import { useAsyncTask } from "@/components/hooks/useAsyncTask";
 import { ROLE_STYLES } from "@/components/roleStyles";
 import { Button } from "@/components/ui/Button";
@@ -39,6 +39,16 @@ function WinnerBanner({ winner }: Readonly<{ winner: Winner }>) {
   );
 }
 
+function StoppedBanner() {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-line bg-white/5 p-6 text-center">
+      <Flag aria-hidden className="size-12 text-muted" />
+      <h2 className="font-display text-3xl font-bold">Game over</h2>
+      <p>The host ended the game early. Nobody won.</p>
+    </div>
+  );
+}
+
 function RoleReveal({ room }: Readonly<{ room: JoinedRoom }>) {
   return (
     <Panel title="Everyone's role">
@@ -47,7 +57,11 @@ function RoleReveal({ room }: Readonly<{ room: JoinedRoom }>) {
           const player = room.players.find((candidate) => candidate.uid === uid);
           const role = room.reveals[uid];
           const style = role === undefined ? null : ROLE_STYLES[role];
-          const name = nameOf(room.players, uid);
+          const leftAs = room.departed[uid];
+          const name = player?.name ?? leftAs ?? nameOf(room.players, uid);
+          let fate: string | null = null;
+          if (player?.alive === false) fate = "Eliminated";
+          if (leftAs !== undefined) fate = "Left the game";
 
           return (
             <li
@@ -69,7 +83,7 @@ function RoleReveal({ room }: Readonly<{ room: JoinedRoom }>) {
                   {ROLE_DEFINITIONS[role].label}
                 </span>
               )}
-              {player?.alive === false && <span className="text-xs text-muted">Eliminated</span>}
+              {fate !== null && <span className="text-xs text-muted">{fate}</span>}
             </li>
           );
         })}
@@ -110,7 +124,7 @@ export function EndScreen({ room }: Readonly<{ room: JoinedRoom }>) {
 
   return (
     <div className="flex flex-col gap-4">
-      {winner !== null && <WinnerBanner winner={winner} />}
+      {winner === null ? <StoppedBanner /> : <WinnerBanner winner={winner} />}
       {room.isHost && (
         <>
           <Button disabled={restarting.isPending} onClick={() => restarting.run(newGame)}>
@@ -121,7 +135,6 @@ export function EndScreen({ room }: Readonly<{ room: JoinedRoom }>) {
       )}
       <RoleReveal room={room} />
       <Timeline room={room} />
-      {room.isHost && <CloseRoomButton />}
     </div>
   );
 }

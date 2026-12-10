@@ -8,6 +8,7 @@ import type {
   Ballots,
   ChatKind,
   ChatMessage,
+  Departed,
   GameMode,
   HostNotes,
   LastSave,
@@ -133,6 +134,7 @@ export function parsePlayer(uid: string, value: unknown): Player | null {
     avatarSeed: asString(record.avatarSeed) ?? name,
     alive: record.alive === true,
     connected: record.connected === true,
+    disconnectedAtMs: asNumber(record.disconnectedAt),
     isHost: record.isHost === true,
     spectator: record.spectator === true,
   };
@@ -198,6 +200,10 @@ export function parseHostNotes(value: unknown): HostNotes {
     lockedKillUid: asString(record?.lockedKillUid),
     lastSaves: parseEach(record?.lastSaves, parseLastSave),
   };
+}
+
+export function parseDeparted(value: unknown): Departed {
+  return parseEach(value, asString);
 }
 
 export function parseReveals(value: unknown): Reveals {

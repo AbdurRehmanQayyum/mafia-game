@@ -3,6 +3,7 @@
  * it returns. The only roles it ever sees are ones the whole table is about to learn.
  */
 import { announcements } from "./announcements";
+import { PLAYER_OFFLINE_LIMIT_MS } from "./constants";
 import { livingParticipants } from "./participants";
 import { nameOf } from "./playerName";
 import type {
@@ -38,6 +39,10 @@ export const DAWN_MS = 7_000;
 export const DUSK_MS = 10_000;
 /** Time kept after the last-words window closes, so the message can be read. */
 const AFTER_LAST_WORDS_MS = 3_000;
+/** A deadline this far past means nobody was running the game: the host was away. */
+const STALE_AFTER_MS = 30_000;
+/** What players get back when the game resumes. */
+export const RESUME_MS = 15_000;
 
 export type EngineView = Readonly<{
   /** Server time. */
@@ -53,6 +58,11 @@ export type EngineView = Readonly<{
   /** The last-words messages posted so far. */
   lastWords: readonly ChatMessage[];
   announcedIds: readonly string[];
+  /** Players who have already left this game. */
+  departedUids: readonly string[];
+  departedMafiaUids: readonly string[];
+  /** Player uid to when the host first saw them offline. */
+  offlineSince: Readonly<Record<string, number>>;
 }>;
 
 export type NightResolution = Readonly<{
@@ -101,7 +111,15 @@ export type Move =
   | Readonly<{ kind: "revealRole"; uid: string; name: string; votes: number }>
   | Readonly<{ kind: "announce"; announcements: readonly AnnouncementDraft[] }>
   | Readonly<{ kind: "gameOver"; winner: Winner; announcements: readonly AnnouncementDraft[] }>
-  | Readonly<{ kind: "revealAll"; uids: readonly string[] }>;
+  | Readonly<{ kind: "revealAll"; uids: readonly string[] }>
+  /** A player has been offline too long: they are out, and their role stays hidden. */
+  | Readonly<{
+      kind: "departed";
+      uid: string;
+      name: string;
+      announcements: readonly AnnouncementDraft[];
+    }>
+  | Readonly<{ kind: "resume"; endsAtMs: number }>;
 
 /** The step this player is being asked to act in right now, if any. */
 export function activeStepFor(
@@ -156,15 +174,20 @@ function hasSettled(action: NightAction, now: number, delayMs: number): boolean 
   return action.pickedAtMs !== null && now - action.pickedAtMs >= delayMs;
 }
 
-/** The Mafia picks that count: those of living players. */
-function agreedKill(view: EngineView): string | null {
+function standingOf({ roleCounts, players, state, reveals, departedMafiaUids }: EngineView) {
+  return { roleCounts, players, dealtUids: state.dealtUids, reveals, departedMafiaUids };
+}
+
+/** The actions that count in a step: those of players still in the game. */
+function livingActions(step: NightStep, view: EngineView): readonly NightAction[] {
   const living = new Set(
     livingParticipants(view.players, view.state.dealtUids).map((player) => player.uid),
   );
-  return agreedTarget(
-    view.actions.mafia.filter((pick) => living.has(pick.actorUid)),
-    countLivingMafia(view.roleCounts, view.players, view.state.dealtUids, view.reveals),
-  );
+  return view.actions[step].filter((action) => living.has(action.actorUid));
+}
+
+function agreedKill(view: EngineView): string | null {
+  return agreedTarget(livingActions("mafia", view), countLivingMafia(standingOf(view)));
 }
 
 export function isStepOver(step: NightStep, view: EngineView): boolean {
@@ -172,7 +195,7 @@ export function isStepOver(step: NightStep, view: EngineView): boolean {
   if (endsAtMs === null) return false;
   if (view.now >= endsAtMs) return true;
 
-  const actions = view.actions[step];
+  const actions = livingActions(step, view);
 
   if (step === "mafia") {
     return (
@@ -282,9 +305,25 @@ function planNight(view: EngineView): Move | null {
 }
 
 function gameOverMove(view: EngineView): Move | null {
-  const winner = findWinner(view.roleCounts, view.players, view.state.dealtUids, view.reveals);
+  const winner = findWinner(standingOf(view));
   if (winner === null) return null;
   return { kind: "gameOver", winner, announcements: [announcements.gameOver(winner)] };
+}
+
+/** Removes the first player who has been gone too long. The host runs the game, so never them. */
+function departureMove(view: EngineView): Move | null {
+  const gone = livingParticipants(view.players, view.state.dealtUids).find((player) => {
+    const since = view.offlineSince[player.uid];
+    return (
+      !player.isHost &&
+      !player.connected &&
+      since !== undefined &&
+      view.now - since >= PLAYER_OFFLINE_LIMIT_MS
+    );
+  });
+  if (gone === undefined) return null;
+  const { uid, name } = gone;
+  return { kind: "departed", uid, name, announcements: [announcements.hasLeft(uid, name)] };
 }
 
 export function planNextMove(view: EngineView): Move | null {
@@ -299,12 +338,26 @@ export function planNextMove(view: EngineView): Move | null {
     return { kind: "announce", announcements: [announcements.lastWords(uid, name, text)] };
   }
 
-  if (state.phase === "night") return planNight(view);
-
   if (state.phase === "ended") {
     const hidden = state.dealtUids.filter((uid) => view.reveals[uid] === undefined);
     return hidden.length > 0 ? { kind: "revealAll", uids: hidden } : null;
   }
+
+  const departure = departureMove(view);
+  if (departure !== null) return departure;
+
+  // Someone leaving can decide the game at any moment. Dawn and dusk check on their own
+  // once their timers end, after any last words.
+  if (view.departedUids.length > 0 && state.phase !== "dawn" && state.phase !== "dusk") {
+    const over = gameOverMove(view);
+    if (over !== null) return over;
+  }
+
+  if (state.timerEndsAtMs !== null && now - state.timerEndsAtMs > STALE_AFTER_MS) {
+    return { kind: "resume", endsAtMs: now + RESUME_MS };
+  }
+
+  if (state.phase === "night") return planNight(view);
 
   if (state.phase === "dusk") {
     if (tally?.day !== state.nightNumber) return { kind: "countVotes" };

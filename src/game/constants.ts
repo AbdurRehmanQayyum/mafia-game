@@ -16,6 +16,12 @@ export const CHAT_MIN_INTERVAL_MS = 1_000;
 export const CHAT_HISTORY_SIZE = 100;
 /** A vote for nobody. */
 export const ABSTAIN = "abstain";
+/** A player gone this long is out of the game. */
+export const PLAYER_OFFLINE_LIMIT_MS = 30_000;
+/** A host gone this long pauses the game on everyone's screen. */
+export const HOST_OFFLINE_LIMIT_MS = 60_000;
+/** What the host's "+30s" button adds. */
+export const TIMER_EXTENSION_MS = 30_000;
 export const MIN_PLAYERS: Readonly<Record<GameMode, number>> = { full: 5, quick: 3 };
 
 export const DEFAULT_ROLE_COUNTS: RoleCounts = {

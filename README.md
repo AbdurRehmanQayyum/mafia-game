@@ -14,10 +14,10 @@ A web app that replaces the paper chits in an in-person game of Mafia. Every pla
 | 3 | Quick Assign end to end | Done |
 | 4 | Night engine, announcements, phase theming | Done |
 | 5 | Day chat, voting, last words, win detection, end screen | Done |
-| 6 | Polish and host controls | Next |
-| 7 | Database rules hardening and deployment | |
+| 6 | Polish, host controls, reconnect, phone tabs | Done |
+| 7 | Database rules hardening and deployment | Next |
 
-Milestones 2 to 5 have been tested against the local Firebase emulators, not yet against a hosted project.
+Milestones 2 to 6 have been tested against the local Firebase emulators, not yet against a hosted project.
 
 ## Develop
 
@@ -57,11 +57,19 @@ Set the flag back to `false` and rebuild before deploying.
 
 `npm run build` writes a static site to `out/`. Host it anywhere, for example `firebase deploy --only hosting,database --project <your-project-id>`.
 
+## When someone drops out
+
+- A refresh rejoins automatically, with the same role.
+- During a game, the host's screen and the screens of everyone still playing are kept awake, so an automatic lock does not count as leaving. Locking the phone by hand or switching apps still does, and a phone may refuse, for instance on low battery.
+- A player who is away for 30 seconds during a game is out of it, without their role being revealed. The host can keep them as eliminated, remove them from the room, or end the game.
+- The game runs in the host's browser, so the host should keep that tab open. After a minute without the host, everyone else sees a "paused" screen until they return.
+
 ## Security
 
 `database.rules.json` is the enforcement. The UI hiding something is never what keeps it secret.
 
 - `private/$uid` is readable only by that player. The host writes it and can read back just the role, and only when the whole table is about to learn it: for the player who has just been voted out, and for everyone once the game is over. The rules also reject a published role that does not match the real one.
+- One exception, needed to decide the winner: once a player has left or been removed, the host can read whether they were Mafia (not their exact role). The app never shows it. The database only allows it after that player has been disconnected for about 30 seconds or has been removed from the room, and either way they cannot return to that game. A player's connection status can only be written by that player.
 - Nobody can list rooms. The player list is readable only by people in the room.
 - Players cannot change the phase, role counts, or their own alive and spectator flags.
 - A night action can only be written by a living player whose role matches the step. The rules also block Mafia targeting Mafia, a Doctor saving the same player two nights running, and a second Detective check.

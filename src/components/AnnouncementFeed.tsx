@@ -14,7 +14,7 @@ export function AnnouncementFeed({
       {announcements.length === 0 ? (
         <p className="text-sm text-muted">Nothing yet.</p>
       ) : (
-        <ol className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+        <ol className="flex max-h-64 flex-col gap-2 overflow-y-auto max-md:max-h-none">
           {announcements.slice(0, ANNOUNCEMENT_FEED_SIZE).map(({ id, icon, text, ts }, index) => {
             const { Icon, color } = ANNOUNCEMENT_ICONS[icon];
             const isNewest = index === 0;

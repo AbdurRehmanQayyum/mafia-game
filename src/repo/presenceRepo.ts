@@ -1,4 +1,4 @@
-import { onDisconnect, onValue, ref, set, type Unsubscribe } from "firebase/database";
+import { onDisconnect, onValue, ref, serverTimestamp, update, type Unsubscribe } from "firebase/database";
 import { getFirebase } from "@/firebase";
 import { roomRef } from "@/repo/roomRef";
 
@@ -13,26 +13,44 @@ export type Presence = Readonly<{
   stop: (options: Readonly<{ markOffline: boolean }>) => void;
 }>;
 
+/** The server stamps the time, so nobody can be declared gone early. */
+const offline = () => ({ connected: false, disconnectedAt: serverTimestamp() });
+
 export function trackPresence(code: string, uid: string): Presence {
-  const connectedRef = roomRef(code, `players/${uid}/connected`);
-  const disconnect = onDisconnect(connectedRef);
+  const seatRef = roomRef(code, `players/${uid}`);
+  const disconnect = onDisconnect(seatRef);
   // A write can only be refused here if the seat was removed, which the
   // membership listener reports separately.
   const ignoreRefusal = () => undefined;
+  let isOnline = false;
 
-  const unsubscribe = subscribeConnectivity((connected) => {
-    if (!connected) return;
+  function goOnline() {
     disconnect
-      .set(false)
-      .then(() => set(connectedRef, true))
+      .update(offline())
+      .then(() => update(seatRef, { connected: true }))
       .catch(ignoreRefusal);
-  });
+  }
+
+  const unsubscribers = [
+    subscribeConnectivity((connected) => {
+      isOnline = connected;
+      if (connected) goOnline();
+    }),
+    // Closing a second tab marks the player offline while this one is still open.
+    onValue(
+      roomRef(code, `players/${uid}/connected`),
+      (snapshot) => {
+        if (isOnline && snapshot.val() === false) goOnline();
+      },
+      ignoreRefusal,
+    ),
+  ];
 
   return {
     stop: ({ markOffline }) => {
-      unsubscribe();
+      for (const unsubscribe of unsubscribers) unsubscribe();
       disconnect.cancel().catch(ignoreRefusal);
-      if (markOffline) set(connectedRef, false).catch(ignoreRefusal);
+      if (markOffline) update(seatRef, offline()).catch(ignoreRefusal);
     },
   };
 }

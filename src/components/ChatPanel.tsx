@@ -36,7 +36,7 @@ export function ChatPanel({ room }: Readonly<{ room: JoinedRoom }>) {
 
   return (
     <div className="flex flex-col gap-3">
-      <ol ref={log} aria-label="Chat messages" className="flex h-64 flex-col gap-2 overflow-y-auto">
+      <ol ref={log} aria-label="Chat messages" className="flex h-64 flex-col gap-2 overflow-y-auto max-md:h-[45dvh]">
         {room.chat.length === 0 && <li className="text-sm text-muted">No messages yet.</li>}
         {room.chat.map(({ id, name, text, kind }) => (
           <li

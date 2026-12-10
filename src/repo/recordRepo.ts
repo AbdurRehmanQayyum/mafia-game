@@ -1,7 +1,7 @@
-/** The public record of a game: counted votes, revealed roles, last-words windows. */
+/** The public record of a game: counted votes, revealed roles, who left, last-words windows. */
 import { onValue, type Unsubscribe } from "firebase/database";
-import type { Reveals, Tally } from "@/game/types";
-import { parseReveals, parseTally } from "@/repo/parsers";
+import type { Departed, Reveals, Tally } from "@/game/types";
+import { parseDeparted, parseReveals, parseTally } from "@/repo/parsers";
 import { roomRef } from "@/repo/roomRef";
 
 type ErrorHandler = (error: Error) => void;
@@ -26,6 +26,18 @@ export function subscribeReveals(
   return onValue(
     roomRef(code, "reveals"),
     (snapshot) => onChange(parseReveals(snapshot.val())),
+    onError,
+  );
+}
+
+export function subscribeDeparted(
+  code: string,
+  onChange: (departed: Departed) => void,
+  onError: ErrorHandler,
+): Unsubscribe {
+  return onValue(
+    roomRef(code, "departed"),
+    (snapshot) => onChange(parseDeparted(snapshot.val())),
     onError,
   );
 }

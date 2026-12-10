@@ -1,13 +1,16 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
+import { announcements as lines } from "@/game/announcements";
 import { dealRoles } from "@/game/assign";
 import { parseChatText } from "@/game/chat";
 import { CHAT_MIN_INTERVAL_MS } from "@/game/constants";
 import { openNight } from "@/game/engine";
+import { extendedDeadline, removalEffects } from "@/game/hostControls";
 import { reviewSetup, selectParticipants } from "@/game/setup";
 import type {
   Announcement,
   ChatMessage,
+  Departed,
   NightAction,
   PhaseTimers,
   Player,
@@ -22,11 +25,11 @@ import { subscribeAnnouncements } from "@/repo/announcementRepo";
 import { signIn } from "@/repo/authRepo";
 import * as chatRepo from "@/repo/chatRepo";
 import { subscribeServerOffset } from "@/repo/clockRepo";
-import { writeGameStart, writeNewGame } from "@/repo/engineRepo";
+import * as engine from "@/repo/engineRepo";
 import { clearIdentity } from "@/repo/identityRepo";
 import * as night from "@/repo/nightRepo";
 import { subscribeConnectivity, trackPresence, type Presence } from "@/repo/presenceRepo";
-import { subscribeFarewell, subscribeReveals, subscribeTally } from "@/repo/recordRepo";
+import * as record from "@/repo/recordRepo";
 import { subscribeOwnRole, writeDeal } from "@/repo/roleRepo";
 import * as rooms from "@/repo/roomRepo";
 import * as votes from "@/repo/votesRepo";
@@ -71,6 +74,8 @@ type RoomData = Readonly<{
   reveals: Reveals;
   /** When this player's chance to give last words closes. */
   farewellEndsAtMs: number | null;
+  /** Those who left or were removed from this game. */
+  departed: Departed;
   /** Why the game is stuck, shown to the host. */
   engineProblem: string | null;
   isOffline: boolean;
@@ -95,6 +100,14 @@ type RoomActions = Readonly<{
   sendLastWords: (input: string) => Promise<void>;
   /** Back to the lobby with the same players, ready to deal again. */
   newGame: () => Promise<void>;
+  /** Host only: ends the current countdown now. */
+  skipPhase: () => Promise<void>;
+  /** Host only: 30 more seconds. */
+  addTime: () => Promise<void>;
+  /** Host only: stops the game with no winner and reveals every role. */
+  endGame: () => Promise<void>;
+  /** Host only. */
+  removePlayer: (uid: string) => Promise<void>;
   closeRoom: () => Promise<void>;
 }>;
 
@@ -115,6 +128,7 @@ const INITIAL_DATA: RoomData = {
   tally: null,
   reveals: {},
   farewellEndsAtMs: null,
+  departed: {},
   engineProblem: null,
   isOffline: false,
 };
@@ -229,10 +243,11 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
     const ignore = () => undefined;
     keep(subscribeAnnouncements(code, (announcements) => set({ announcements }), ignore));
     keep(chatRepo.subscribeChat(code, (chat) => set({ chat }), ignore));
-    keep(subscribeTally(code, (tally) => set({ tally }), ignore));
-    keep(subscribeReveals(code, (reveals) => set({ reveals }), ignore));
+    keep(record.subscribeTally(code, (tally) => set({ tally }), ignore));
+    keep(record.subscribeReveals(code, (reveals) => set({ reveals }), ignore));
+    keep(record.subscribeDeparted(code, (departed) => set({ departed }), ignore));
     keep(votes.subscribeOwnVote(code, uid, (ownVote) => set({ ownVote })));
-    keep(subscribeFarewell(code, uid, (farewellEndsAtMs) => set({ farewellEndsAtMs })));
+    keep(record.subscribeFarewell(code, uid, (farewellEndsAtMs) => set({ farewellEndsAtMs })));
     keep(
       subscribeConnectivity((connected) => {
         hasConnected ||= connected;
@@ -341,7 +356,7 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
       const next = prepareDeal();
       if (next === null) return;
       const now = serverNow();
-      await writeGameStart(next.code, {
+      await engine.writeGameStart(next.code, {
         deal: next.deal,
         previousUids: next.previousUids,
         round: next.round,
@@ -385,10 +400,47 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
     newGame: async () => {
       const { code, players, roomState } = get();
       if (code === null || roomState === null) return;
-      await writeNewGame(
+      await engine.writeNewGame(
         code,
         players.map((player) => player.uid),
         roomState.dealtUids,
+      );
+    },
+
+    skipPhase: async () => {
+      const { code } = get();
+      if (code !== null) await engine.writeDeadline(code, serverNow());
+    },
+
+    addTime: async () => {
+      const { code, roomState } = get();
+      const endsAtMs = roomState?.timerEndsAtMs;
+      if (code !== null && endsAtMs) {
+        await engine.writeDeadline(code, extendedDeadline(endsAtMs, serverNow()));
+      }
+    },
+
+    endGame: async () => {
+      const { code } = get();
+      if (code !== null) await engine.writeEndGame(code);
+    },
+
+    removePlayer: async (uid) => {
+      const { code, meta, roomState, players, departed } = get();
+      const player = players.find((candidate) => candidate.uid === uid);
+      if (code === null || meta === null || roomState === null) return;
+      if (player === undefined || player.isHost) return;
+
+      const { recordDeparture, announce } = removalEffects(meta.mode, roomState, player, departed);
+      await engine.writeRemoval(
+        code,
+        {
+          uid,
+          name: player.name,
+          recordDeparture,
+          announcements: announce ? [lines.hasLeft(uid, player.name)] : [],
+        },
+        { nightNumber: roomState.nightNumber, now: serverNow() },
       );
     },
 
@@ -417,6 +469,7 @@ export type JoinedRoom = Readonly<{
   tally: Tally | null;
   reveals: Reveals;
   farewellEndsAtMs: number | null;
+  departed: Departed;
   engineProblem: string | null;
 }>;
 
@@ -438,6 +491,7 @@ export function useJoinedRoom(): JoinedRoom | null {
       tally: store.tally,
       reveals: store.reveals,
       farewellEndsAtMs: store.farewellEndsAtMs,
+      departed: store.departed,
       engineProblem: store.engineProblem,
     })),
   );

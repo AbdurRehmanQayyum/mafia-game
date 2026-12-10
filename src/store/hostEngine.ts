@@ -7,6 +7,7 @@ import { planNextMove, resolveVote, type EngineView, type Move } from "@/game/en
 import type {
   Announcement,
   ChatMessage,
+  Departed,
   HostNotes,
   NightActions,
   Player,
@@ -18,6 +19,7 @@ import type {
 import { subscribeAnnouncements } from "@/repo/announcementRepo";
 import { subscribeLastWords } from "@/repo/chatRepo";
 import {
+  readDepartedIsMafia,
   readPublicRoles,
   subscribeHostNotes,
   subscribeNightActions,
@@ -25,7 +27,8 @@ import {
   writeReveals,
   writeVerdict,
 } from "@/repo/engineRepo";
-import { subscribeReveals, subscribeTally } from "@/repo/recordRepo";
+import { subscribeConnectivity } from "@/repo/presenceRepo";
+import { subscribeDeparted, subscribeReveals, subscribeTally } from "@/repo/recordRepo";
 import { subscribeMeta, subscribePlayers, subscribeState } from "@/repo/roomRepo";
 import { readBallots } from "@/repo/votesRepo";
 import { serverNow } from "@/store/clock";
@@ -44,7 +47,12 @@ export function runHostEngine(code: string, onProblem: (problem: string | null) 
   let tally: Tally | null | undefined;
   let lastWords: readonly ChatMessage[] | null = null;
   let announced: readonly Announcement[] | null = null;
-  let isWriting = false;
+  let departed: Departed | null = null;
+  /** For those who have left, whether they were Mafia. */
+  const sides = new Map<string, boolean>();
+  const offlineSince = new Map<string, number>();
+  let isOnline = false;
+  let isBusy = false;
 
   const onError = (error: Error) => onProblem(describeError(error));
   const unsubscribers = [
@@ -57,7 +65,27 @@ export function runHostEngine(code: string, onProblem: (problem: string | null) 
     subscribeTally(code, (next) => (tally = next), onError),
     subscribeLastWords(code, (next) => (lastWords = next), onError),
     subscribeAnnouncements(code, (next) => (announced = next), onError),
+    subscribeDeparted(
+      code,
+      (next) => {
+        departed = next;
+        for (const uid of sides.keys()) if (!(uid in next)) sides.delete(uid);
+      },
+      onError,
+    ),
+    subscribeConnectivity((connected) => {
+      isOnline = connected;
+      // Time the host spent away says nothing about how long anyone else was.
+      if (!connected) offlineSince.clear();
+    }),
   ];
+
+  function noteAbsences(current: readonly Player[]) {
+    for (const { uid, connected } of current) {
+      if (connected) offlineSince.delete(uid);
+      else if (!offlineSince.has(uid)) offlineSince.set(uid, serverNow());
+    }
+  }
 
   async function apply(move: Move, view: EngineView) {
     const context = { nightNumber: view.state.nightNumber, now: view.now };
@@ -82,12 +110,16 @@ export function runHostEngine(code: string, onProblem: (problem: string | null) 
     }
   }
 
-  // Moves are planned on a timer, never from inside a listener, so that every listener
-  // has caught up with the previous write first.
-  async function tick() {
-    if (isWriting) return;
+  async function advance() {
     if (!meta || !state || !players || !actions || !notes) return;
-    if (!reveals || tally === undefined || !lastWords || !announced) return;
+    if (!reveals || tally === undefined || !lastWords || !announced || !departed) return;
+    noteAbsences(players);
+
+    const unread = Object.keys(departed).find((uid) => !sides.has(uid));
+    if (unread !== undefined) {
+      sides.set(unread, await readDepartedIsMafia(code, unread));
+      return;
+    }
 
     const view: EngineView = {
       now: serverNow(),
@@ -99,20 +131,31 @@ export function runHostEngine(code: string, onProblem: (problem: string | null) 
       tally,
       lastWords,
       announcedIds: announced.map(({ id }) => id),
+      departedUids: Object.keys(departed),
+      departedMafiaUids: Array.from(sides).flatMap(([uid, isMafia]) => (isMafia ? [uid] : [])),
+      offlineSince: Object.fromEntries(offlineSince),
       roleCounts: meta.roleCounts,
       timers: meta.timers,
     };
     const move = planNextMove(view);
     if (move === null) return;
 
-    isWriting = true;
+    await apply(move, view);
+    onProblem(null);
+  }
+
+  // Moves are planned on a timer, never from inside a listener, so that every listener
+  // has caught up with the previous write first.
+  async function tick() {
+    // A host who is offline would only be playing against their own cache.
+    if (isBusy || !isOnline) return;
+    isBusy = true;
     try {
-      await apply(move, view);
-      onProblem(null);
+      await advance();
     } catch (error) {
       onProblem(describeError(error));
     } finally {
-      isWriting = false;
+      isBusy = false;
     }
   }
 

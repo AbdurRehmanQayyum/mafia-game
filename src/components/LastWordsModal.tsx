@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useAsyncTask } from "@/components/hooks/useAsyncTask";
 import { StageTimer } from "@/components/StageTimer";
 import { Button } from "@/components/ui/Button";
 import { ErrorText } from "@/components/ui/ErrorText";
+import { Modal } from "@/components/ui/Modal";
 import { CHAT_MAX_LENGTH } from "@/game/constants";
 import { useSecondsLeft } from "@/store/clock";
 import { useRoomStore, type JoinedRoom } from "@/store/roomStore";
@@ -19,12 +20,6 @@ function Composer({ endsAtMs, totalSeconds, onSkip }: ComposerProps) {
   const sendLastWords = useRoomStore((store) => store.sendLastWords);
   const sending = useAsyncTask();
   const [draft, setDraft] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    if (dialog.current?.open === false) dialog.current.showModal();
-  }, []);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -32,16 +27,8 @@ function Composer({ endsAtMs, totalSeconds, onSkip }: ComposerProps) {
   }
 
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={titleId}
-      onCancel={onSkip}
-      className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border-2 border-accent bg-[#161a25] p-5 text-ink backdrop:bg-black/70"
-    >
+    <Modal title="Your last words" onDismiss={onSkip}>
       <form onSubmit={submit} className="flex flex-col items-center gap-4">
-        <h2 id={titleId} className="font-display text-xl font-bold">
-          Your last words
-        </h2>
         <p className="text-center text-sm text-muted">
           You have been eliminated. Everyone will read this.
         </p>
@@ -64,7 +51,7 @@ function Composer({ endsAtMs, totalSeconds, onSkip }: ComposerProps) {
         </div>
         <ErrorText message={sending.error} />
       </form>
-    </dialog>
+    </Modal>
   );
 }
 

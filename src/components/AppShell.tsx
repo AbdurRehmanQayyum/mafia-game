@@ -1,6 +1,9 @@
 "use client";
 
 import { MotionConfig } from "framer-motion";
+import { DepartureNotice } from "@/components/DepartureNotice";
+import { HostControls } from "@/components/HostControls";
+import { HostPausedOverlay } from "@/components/HostPausedOverlay";
 import { MemberStrip } from "@/components/MemberStrip";
 import { OfflineToast } from "@/components/OfflineToast";
 import { PhaseBackdrop } from "@/components/PhaseBackdrop";
@@ -34,10 +37,17 @@ function Room({ room }: Readonly<{ room: JoinedRoom }>) {
         phase={room.roomState.phase}
         deadline={visibleDeadline(room.roomState, step)}
       />
+      {room.isHost && (
+        <>
+          <HostControls room={room} />
+          <DepartureNotice key={room.roomState.round} room={room} />
+        </>
+      )}
       <MemberStrip players={room.players} selfUid={room.uid} dealtUids={room.roomState.dealtUids} />
       <main>
         <Screen room={room} />
       </main>
+      <HostPausedOverlay room={room} />
     </>
   );
 }

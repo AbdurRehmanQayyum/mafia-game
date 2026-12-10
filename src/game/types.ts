@@ -75,9 +75,14 @@ export type Player = Readonly<{
   avatarSeed: string;
   alive: boolean;
   connected: boolean;
+  /** When the connection last dropped, by the server's clock. */
+  disconnectedAtMs: number | null;
   isHost: boolean;
   spectator: boolean;
 }>;
+
+/** Players who left or were removed from this game: uid to the name they had. */
+export type Departed = Readonly<Record<string, string>>;
 
 /** A Doctor's earlier protection, which they may not repeat the following night. */
 export type LastSave = Readonly<{ targetUid: string; night: number }>;

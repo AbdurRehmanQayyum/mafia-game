@@ -48,6 +48,11 @@ export const announcements = {
     icon: "vote",
     text: "The town could not decide. Nobody was eliminated.",
   }),
+  hasLeft: (uid: string, name: string): AnnouncementDraft => ({
+    key: `left-${uid}`,
+    icon: "info",
+    text: `${name} has left the game.`,
+  }),
   lastWords: (uid: string, name: string, message: string): AnnouncementDraft => ({
     key: `lastwords-${uid}`,
     icon: "info",

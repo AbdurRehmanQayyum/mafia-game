@@ -1,7 +1,6 @@
 "use client";
 
 import { Play, Shuffle } from "lucide-react";
-import { CloseRoomButton } from "@/components/CloseRoomButton";
 import { useAsyncTask } from "@/components/hooks/useAsyncTask";
 import { RoleStepper } from "@/components/RoleStepper";
 import { TimerSettings } from "@/components/TimerSettings";
@@ -103,7 +102,6 @@ export function HostSetupPanel({ room }: Readonly<{ room: JoinedRoom }>) {
         {startLabel}
       </Button>
       <ErrorText message={dealing.error ?? settings.error} />
-      <CloseRoomButton />
     </Panel>
   );
 }

@@ -10,7 +10,10 @@ const CREATE_ATTEMPTS = 5;
 
 type ErrorHandler = (error: Error) => void;
 
-function newPlayerRecord(name: string, flags: Readonly<{ isHost: boolean; spectator: boolean }>) {
+function newPlayerRecord(
+  name: string,
+  flags: Readonly<{ isHost: boolean; spectator: boolean; alive?: boolean }>,
+) {
   return { name, avatarSeed: name, alive: true, connected: true, ...flags };
 }
 
@@ -61,11 +64,14 @@ export async function joinRoom(code: string, uid: string, name: string): Promise
 
   const existing = await fetchPlayer(code, uid);
   if (existing === null) {
+    // Someone who left or was removed comes back as out of the game, not back into it.
+    const hasLeft = (await get(roomRef(code, `departed/${uid}`))).exists();
     await set(
       roomRef(code, `players/${uid}`),
       newPlayerRecord(name, {
         isHost: uid === meta.hostUid,
         spectator: isGameInProgress(meta.mode, state.phase),
+        alive: !hasLeft,
       }),
     );
   } else if (state.phase === "lobby") {

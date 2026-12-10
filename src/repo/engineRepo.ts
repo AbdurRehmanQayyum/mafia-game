@@ -2,7 +2,7 @@
  * The host's reads and writes. The actions read here are keyed by player, so they must
  * stay inside the engine: never shown, never logged.
  */
-import { get, onValue, update, type Unsubscribe } from "firebase/database";
+import { get, onValue, set, update, type Unsubscribe } from "firebase/database";
 import type { Move, NightOpening, VoteResolution } from "@/game/engine";
 import type { AnnouncementDraft, HostNotes, NightActions, Reveals } from "@/game/types";
 import { parseHostNotes, parseNightActions, parseReveals } from "@/repo/parsers";
@@ -26,6 +26,7 @@ const CLEARED_GAME = {
   tally: null,
   reveals: null,
   farewells: null,
+  departed: null,
 };
 
 export function subscribeNightActions(
@@ -61,6 +62,14 @@ export async function readPublicRoles(code: string, uids: readonly string[]): Pr
     uids.map(async (uid) => [uid, (await get(roomRef(code, `private/${uid}/role`))).val()]),
   );
   return parseReveals(Object.fromEntries(entries));
+}
+
+/**
+ * Which side a player who has left was on, needed to know whether anyone has won. The
+ * rules refuse for anyone still in the game.
+ */
+export async function readDepartedIsMafia(code: string, uid: string): Promise<boolean> {
+  return (await get(roomRef(code, `private/${uid}/isMafia`))).val() === true;
 }
 
 /** Keyed by night, so writing the same move twice cannot duplicate a line. */
@@ -174,6 +183,35 @@ export function writeReveals(
   });
 }
 
+/** Ends the current countdown early or pushes it back. */
+export function writeDeadline(code: string, endsAtMs: number): Promise<void> {
+  return set(roomRef(code, "state/timerEndsAtMs"), endsAtMs);
+}
+
+/** Stops the game with no winner. The engine then turns every role face up. */
+export function writeEndGame(code: string): Promise<void> {
+  return update(roomRef(code, "state"), { phase: "ended", step: null, timerEndsAtMs: null });
+}
+
+/** Takes a player out of the room, keeping their name for the record of a game they were in. */
+export function writeRemoval(
+  code: string,
+  removal: Readonly<{
+    uid: string;
+    name: string;
+    recordDeparture: boolean;
+    announcements: readonly AnnouncementDraft[];
+  }>,
+  context: WriteContext,
+): Promise<void> {
+  const { uid, name, recordDeparture, announcements } = removal;
+  return update(roomRef(code), {
+    ...announcementUpdates(announcements, context),
+    ...(recordDeparture ? { [`departed/${uid}`]: name } : {}),
+    [`players/${uid}`]: null,
+  });
+}
+
 export function writeMove(code: string, move: WritableMove, context: WriteContext): Promise<void> {
   const room = roomRef(code);
 
@@ -226,6 +264,16 @@ export function writeMove(code: string, move: WritableMove, context: WriteContex
 
     case "announce":
       return update(room, announcementUpdates(move.announcements, context));
+
+    case "departed":
+      return update(room, {
+        ...announcementUpdates(move.announcements, context),
+        [`players/${move.uid}/alive`]: false,
+        [`departed/${move.uid}`]: move.name,
+      });
+
+    case "resume":
+      return writeDeadline(code, move.endsAtMs);
 
     case "gameOver":
       return update(room, {

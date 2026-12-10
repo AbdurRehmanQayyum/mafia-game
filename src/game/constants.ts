@@ -1,0 +1,25 @@
+import type { GameMode, PhaseTimers, RoleCounts } from "./types";
+
+/** 32 symbols: A-Z and 0-9 without the look-alikes 0, O, 1 and I. */
+export const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const ROOM_CODE_LENGTH = 4;
+export const PLAYER_NAME_MAX_LENGTH = 20;
+
+export const MAX_PLAYERS = 20;
+export const MIN_PLAYERS: Readonly<Record<GameMode, number>> = { full: 5, quick: 3 };
+
+export const DEFAULT_ROLE_COUNTS: RoleCounts = {
+  mafia: 1,
+  doctor: 1,
+  detective: 1,
+  civilian: 2,
+};
+
+export const DEFAULT_TIMERS: PhaseTimers = {
+  mafia: 30,
+  doctor: 20,
+  detective: 20,
+  discussion: 120,
+  voting: 30,
+  lastWords: 10,
+};

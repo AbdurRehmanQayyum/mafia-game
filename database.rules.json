@@ -1,0 +1,88 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$code": {
+        ".write": "auth != null && !newData.exists() && data.child('meta/hostUid').val() === auth.uid",
+
+        "meta": {
+          ".read": "auth != null",
+          ".write": "auth != null && $code.matches(/^[A-HJ-NP-Z2-9]{4}$/) && (data.exists() ? data.child('hostUid').val() === auth.uid : newData.child('hostUid').val() === auth.uid)",
+          ".validate": "newData.hasChildren(['mode', 'hostUid', 'createdAt', 'hostPlays', 'roleCounts', 'timers'])",
+          "mode": {
+            ".validate": "(newData.val() === 'quick' || newData.val() === 'full') && (!data.exists() || data.val() === newData.val())"
+          },
+          "hostUid": { ".validate": "newData.val() === auth.uid" },
+          "createdAt": { ".validate": "newData.isNumber()" },
+          "hostPlays": { ".validate": "newData.isBoolean()" },
+          "roleCounts": {
+            ".validate": "newData.hasChildren(['mafia', 'doctor', 'detective', 'civilian'])",
+            "mafia": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 20" },
+            "doctor": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2" },
+            "detective": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2" },
+            "civilian": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 20" },
+            "$other": { ".validate": false }
+          },
+          "timers": {
+            ".validate": "newData.hasChildren(['mafia', 'doctor', 'detective', 'discussion', 'voting', 'lastWords'])",
+            "$timer": { ".validate": "newData.isNumber() && newData.val() >= 5 && newData.val() <= 600" }
+          },
+          "$other": { ".validate": false }
+        },
+
+        "state": {
+          ".read": "auth != null",
+          ".write": "auth != null && newData.parent().child('meta/hostUid').val() === auth.uid",
+          ".validate": "newData.hasChildren(['phase', 'round', 'nightNumber'])",
+          "phase": {
+            ".validate": "newData.isString() && newData.val().matches(/^(lobby|assigned|night|dawn|discussion|vote|dusk|ended)$/)"
+          },
+          "step": { ".validate": "newData.isString() && newData.val().matches(/^(mafia|doctor|detective)$/)" },
+          "round": { ".validate": "newData.isNumber()" },
+          "nightNumber": { ".validate": "newData.isNumber()" },
+          "timerEndsAtMs": { ".validate": "newData.isNumber()" },
+          "dealtUids": { "$uid": { ".validate": "newData.val() === true" } },
+          "$other": { ".validate": false }
+        },
+
+        "players": {
+          ".read": "auth != null && root.child('rooms').child($code).child('players').child(auth.uid).exists()",
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && (newData.parent().parent().child('meta/hostUid').val() === auth.uid || (auth.uid === $uid && newData.exists() && root.child('rooms').child($code).child('meta').exists()))",
+            ".validate": "newData.hasChildren(['name', 'avatarSeed', 'alive', 'connected', 'isHost', 'spectator'])",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+            },
+            "avatarSeed": { ".validate": "newData.isString() && newData.val().length <= 20" },
+            "alive": {
+              ".validate": "newData.isBoolean() && (data.exists() ? (newData.val() === data.val() || root.child('rooms').child($code).child('meta/hostUid').val() === auth.uid) : newData.val() === true)"
+            },
+            "connected": { ".validate": "newData.isBoolean()" },
+            "isHost": {
+              ".validate": "newData.val() === ($uid === newData.parent().parent().parent().child('meta/hostUid').val())"
+            },
+            "spectator": {
+              ".validate": "newData.isBoolean() && (root.child('rooms').child($code).child('meta/hostUid').val() === auth.uid || (data.exists() ? newData.val() === data.val() : newData.val() === (root.child('rooms').child($code).child('meta/mode').val() === 'full' && root.child('rooms').child($code).child('state/phase').val() !== 'lobby' && root.child('rooms').child($code).child('state/phase').val() !== 'ended')))"
+            },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "private": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && newData.parent().parent().child('meta/hostUid').val() === auth.uid",
+            ".validate": "newData.hasChildren(['role'])",
+            "role": {
+              ".validate": "newData.isString() && newData.val().matches(/^(mafia|doctor|detective|civilian)$/)"
+            },
+            "mafiaTeamUids": { "$teammate": { ".validate": "newData.val() === true" } },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}

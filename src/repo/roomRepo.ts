@@ -3,7 +3,14 @@ import { DEFAULT_ROLE_COUNTS, DEFAULT_TIMERS } from "@/game/constants";
 import { generateRoomCode } from "@/game/roomCode";
 import { isGameInProgress } from "@/game/setup";
 import type { GameMode, PhaseTimers, Player, RoleCounts, RoomMeta, RoomState } from "@/game/types";
-import { parseMeta, parsePlayer, parsePlayers, parseState } from "@/repo/parsers";
+import {
+  parseMeta,
+  parseMode,
+  parsePhase,
+  parsePlayer,
+  parsePlayers,
+  parseState,
+} from "@/repo/parsers";
 import { roomRef } from "@/repo/roomRef";
 
 const CREATE_ATTEMPTS = 5;
@@ -17,12 +24,12 @@ function newPlayerRecord(
   return { name, avatarSeed: name, alive: true, connected: true, ...flags };
 }
 
-export async function fetchMeta(code: string): Promise<RoomMeta | null> {
-  return parseMeta((await get(roomRef(code, "meta"))).val());
+async function read(code: string, path: string): Promise<unknown> {
+  return (await get(roomRef(code, path))).val();
 }
 
-async function fetchState(code: string): Promise<RoomState | null> {
-  return parseState((await get(roomRef(code, "state"))).val());
+export async function roomExists(code: string): Promise<boolean> {
+  return parseMode(await read(code, "meta/mode")) !== null;
 }
 
 /** Reading your own node is always allowed, so this doubles as a membership check. */
@@ -35,7 +42,7 @@ export async function createRoom(
 ): Promise<string> {
   for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt++) {
     const code = generateRoomCode();
-    if ((await fetchMeta(code)) !== null) continue;
+    if (await roomExists(code)) continue;
 
     await update(roomRef(code), {
       meta: {
@@ -59,22 +66,27 @@ export async function createRoom(
 
 /** Joins a room, or resumes the existing seat. Returns false when the room does not exist. */
 export async function joinRoom(code: string, uid: string, name: string): Promise<boolean> {
-  const [meta, state] = await Promise.all([fetchMeta(code), fetchState(code)]);
-  if (meta === null || state === null) return false;
+  // These are all that someone without a seat may read: enough to take the right one.
+  const [mode, hostUid, phase, wasDealtIn] = await Promise.all([
+    read(code, "meta/mode").then(parseMode),
+    read(code, "meta/hostUid"),
+    read(code, "state/phase").then(parsePhase),
+    read(code, `state/dealtUids/${uid}`),
+  ]);
+  if (mode === null || phase === null) return false;
 
   const existing = await fetchPlayer(code, uid);
   if (existing === null) {
-    // Someone who left or was removed comes back as out of the game, not back into it.
-    const hasLeft = (await get(roomRef(code, `departed/${uid}`))).exists();
     await set(
       roomRef(code, `players/${uid}`),
       newPlayerRecord(name, {
-        isHost: uid === meta.hostUid,
-        spectator: isGameInProgress(meta.mode, state.phase),
-        alive: !hasLeft,
+        isHost: uid === hostUid,
+        spectator: isGameInProgress(mode, phase),
+        // Someone who left or was removed comes back as out of the game, not back into it.
+        alive: !(mode === "full" && wasDealtIn === true),
       }),
     );
-  } else if (state.phase === "lobby") {
+  } else if (phase === "lobby") {
     await update(roomRef(code, `players/${uid}`), { name, avatarSeed: name });
   }
   return true;

@@ -91,6 +91,14 @@ function withNumberOverrides<K extends string>(
   return result;
 }
 
+export function parseMode(value: unknown): GameMode | null {
+  return asMember(value, GAME_MODES);
+}
+
+export function parsePhase(value: unknown): Phase | null {
+  return asMember(value, PHASES);
+}
+
 export function parseMeta(value: unknown): RoomMeta | null {
   const record = asRecord(value);
   const mode = asMember(record?.mode, GAME_MODES);

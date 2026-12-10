@@ -5,10 +5,12 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "postbuild": "node scripts/flatten-segments.mjs",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "emulators": "firebase emulators:start --project demo-mafia-night"
+    "emulators": "firebase emulators:start --project demo-mafia-night",
+    "verify:rules": "firebase emulators:exec --only auth,database --project demo-mafia-night \"node scripts/verify-rules.mjs\""
   },
   "dependencies": {
     "firebase": "^13.5.0",

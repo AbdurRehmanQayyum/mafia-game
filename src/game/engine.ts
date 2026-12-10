@@ -313,13 +313,13 @@ function gameOverMove(view: EngineView): Move | null {
 /** Removes the first player who has been gone too long. The host runs the game, so never them. */
 function departureMove(view: EngineView): Move | null {
   const gone = livingParticipants(view.players, view.state.dealtUids).find((player) => {
-    const since = view.offlineSince[player.uid];
-    return (
-      !player.isHost &&
-      !player.connected &&
-      since !== undefined &&
-      view.now - since >= PLAYER_OFFLINE_LIMIT_MS
+    // Both clocks must agree: the host's, so that its own absence is not held against
+    // anyone, and the server's record, which is what the database rules check.
+    const since = Math.max(
+      view.offlineSince[player.uid] ?? Infinity,
+      player.disconnectedAtMs ?? Infinity,
     );
+    return !player.isHost && !player.connected && view.now - since >= PLAYER_OFFLINE_LIMIT_MS;
   });
   if (gone === undefined) return null;
   const { uid, name } = gone;

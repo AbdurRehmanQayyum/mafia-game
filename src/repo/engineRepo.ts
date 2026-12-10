@@ -111,16 +111,15 @@ export function writeGameStart(
   code: string,
   game: Readonly<{
     deal: Deal;
-    previousUids: readonly string[];
     round: number;
     opening: NightOpening;
     now: number;
   }>,
 ): Promise<void> {
-  const { deal, previousUids, round, opening, now } = game;
+  const { deal, round, opening, now } = game;
   return update(roomRef(code), {
     ...CLEARED_GAME,
-    ...dealUpdates(deal, previousUids),
+    ...dealUpdates(deal),
     ...nightState(opening),
     ...Object.fromEntries(Array.from(deal.keys(), (uid) => [`players/${uid}/alive`, true])),
     "state/round": round,

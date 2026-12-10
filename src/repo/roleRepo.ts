@@ -13,31 +13,32 @@ export function toTrueMap(uids: Iterable<string>): Record<string, true> {
   return Object.fromEntries(Array.from(uids, (uid) => [uid, true]));
 }
 
-/** The writes that replace the previous deal's secrets with a new deal's. */
-export function dealUpdates(deal: Deal, previousUids: readonly string[]): Record<string, unknown> {
-  const updates: Record<string, unknown> = {};
-  for (const uid of previousUids) {
-    updates[`private/${uid}`] = null;
-  }
-  for (const [uid, { role, mafiaTeamUids }] of deal) {
-    updates[`private/${uid}`] = {
-      role,
-      isMafia: role === "mafia",
-      mafiaTeamUids: toTrueMap(mafiaTeamUids),
-    };
-  }
-  return updates;
+/** The writes that hand each player their secret. */
+export function dealUpdates(deal: Deal): Record<string, unknown> {
+  return Object.fromEntries(
+    Array.from(deal, ([uid, { role, mafiaTeamUids }]) => [
+      `private/${uid}`,
+      { role, isMafia: role === "mafia", mafiaTeamUids: toTrueMap(mafiaTeamUids) },
+    ]),
+  );
 }
 
-/** Atomically deals roles for Quick Assign. */
-export function writeDeal(
+/** Deals roles for Quick Assign, replacing any earlier deal. */
+export async function writeDeal(
   code: string,
   deal: Deal,
   previousUids: readonly string[],
   round: number,
 ): Promise<void> {
-  return update(roomRef(code), {
-    ...dealUpdates(deal, previousUids),
+  // The rules let a role be written or removed but never edited, so old ones go first.
+  if (previousUids.length > 0) {
+    await update(
+      roomRef(code),
+      Object.fromEntries(previousUids.map((uid) => [`private/${uid}`, null])),
+    );
+  }
+  await update(roomRef(code), {
+    ...dealUpdates(deal),
     "state/phase": "assigned",
     "state/round": round,
     "state/dealtUids": toTrueMap(deal.keys()),

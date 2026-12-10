@@ -169,8 +169,7 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
 
   async function handleSeatLost(session: Session) {
     try {
-      const meta = await rooms.fetchMeta(session.code);
-      finish(session, meta === null ? "closed" : "removed");
+      finish(session, (await rooms.roomExists(session.code)) ? "removed" : "closed");
     } catch (error) {
       fail(session, error);
     }
@@ -194,6 +193,10 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
     keep(duty.stop);
     keep(subscribeServerOffset(setServerOffset));
 
+    // All but a player's own seat and role are revoked along with the seat. The
+    // listener on the seat reports why, so these just stop.
+    const ignore = () => undefined;
+
     keep(
       rooms.subscribeMeta(
         code,
@@ -208,7 +211,7 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
             keep(runHostEngine(code, (engineProblem) => set({ engineProblem })));
           }
         },
-        onError,
+        ignore,
       ),
     );
     keep(
@@ -217,17 +220,10 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
         (roomState) => {
           if (roomState !== null) set({ roomState });
         },
-        onError,
+        ignore,
       ),
     );
-    keep(
-      rooms.subscribePlayers(
-        code,
-        (players) => set({ players }),
-        // Losing the seat revokes this list; the own-seat listener reports why.
-        () => undefined,
-      ),
-    );
+    keep(rooms.subscribePlayers(code, (players) => set({ players }), ignore));
     keep(
       rooms.subscribeOwnPlayer(
         code,
@@ -239,8 +235,6 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
       ),
     );
     keep(subscribeOwnRole(code, uid, (ownRole) => set({ ownRole }), onError));
-    // Like the player list, these are revoked along with the seat.
-    const ignore = () => undefined;
     keep(subscribeAnnouncements(code, (announcements) => set({ announcements }), ignore));
     keep(chatRepo.subscribeChat(code, (chat) => set({ chat }), ignore));
     keep(record.subscribeTally(code, (tally) => set({ tally }), ignore));
@@ -266,7 +260,7 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
       if (session.disposed) return;
       set({ uid });
 
-      if ((await rooms.fetchMeta(session.code)) === null) {
+      if (!(await rooms.roomExists(session.code))) {
         finish(session, "notFound");
         return;
       }
@@ -358,7 +352,6 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
       const now = serverNow();
       await engine.writeGameStart(next.code, {
         deal: next.deal,
-        previousUids: next.previousUids,
         round: next.round,
         opening: openNight(1, now, next.meta.timers),
         now,

@@ -1,6 +1,6 @@
-import { MAX_PLAYERS, MIN_PLAYERS } from "./constants";
+import { MAX_PLAYERS, MAX_TIMER_SECONDS, MIN_PLAYERS, MIN_TIMER_SECONDS } from "./constants";
 import { ROLE_DEFINITIONS, ROLES } from "./roles";
-import type { GameMode, Phase, Player, Role, RoleCounts } from "./types";
+import type { GameMode, Phase, PhaseTimers, Player, Role, RoleCounts, TimerKey } from "./types";
 
 export type SetupReview = Readonly<{
   errors: readonly string[];
@@ -26,6 +26,11 @@ export function countRoles(counts: RoleCounts): number {
 export function adjustRoleCount(counts: RoleCounts, role: Role, delta: number): RoleCounts {
   const { minCount, maxCount } = ROLE_DEFINITIONS[role];
   return { ...counts, [role]: Math.min(maxCount, Math.max(minCount, counts[role] + delta)) };
+}
+
+export function adjustTimer(timers: PhaseTimers, key: TimerKey, delta: number): PhaseTimers {
+  const seconds = Math.min(MAX_TIMER_SECONDS, Math.max(MIN_TIMER_SECONDS, timers[key] + delta));
+  return { ...timers, [key]: seconds };
 }
 
 /** Gives every seat not taken by a special role to the Civilians. */

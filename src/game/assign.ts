@@ -49,6 +49,7 @@ export function dealRoles(
       {
         role,
         mafiaTeamUids: role === "mafia" ? mafiaUids.filter((other) => other !== uid) : [],
+        lastSave: null,
       },
     ]),
   );

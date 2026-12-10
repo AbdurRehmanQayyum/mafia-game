@@ -1,9 +1,15 @@
 /** Narrows untrusted database values into domain types. */
 import { DEFAULT_ROLE_COUNTS, DEFAULT_TIMERS } from "@/game/constants";
+import { NIGHT_STEPS } from "@/game/engine";
 import { ROLES } from "@/game/roles";
 import type {
+  Announcement,
+  AnnouncementIcon,
   GameMode,
-  NightStep,
+  HostNotes,
+  LastSave,
+  NightAction,
+  NightActions,
   Phase,
   Player,
   PrivateInfo,
@@ -14,7 +20,15 @@ import type {
 type UnknownRecord = Readonly<Record<string, unknown>>;
 
 const GAME_MODES: readonly GameMode[] = ["quick", "full"];
-const NIGHT_STEPS: readonly NightStep[] = ["mafia", "doctor", "detective"];
+const ANNOUNCEMENT_ICONS: readonly AnnouncementIcon[] = [
+  "kill",
+  "save",
+  "detective",
+  "day",
+  "night",
+  "vote",
+  "info",
+];
 const PHASES: readonly Phase[] = [
   "lobby",
   "assigned",
@@ -117,5 +131,70 @@ export function parsePrivateInfo(value: unknown): PrivateInfo | null {
   const role = asMember(record?.role, ROLES);
   if (record === null || role === null) return null;
 
-  return { role, mafiaTeamUids: keysOf(record.mafiaTeamUids) };
+  return {
+    role,
+    mafiaTeamUids: keysOf(record.mafiaTeamUids),
+    lastSave: parseLastSave(record.lastSave),
+  };
+}
+
+function parseLastSave(value: unknown): LastSave | null {
+  const record = asRecord(value);
+  const targetUid = asString(record?.targetUid);
+  const night = asNumber(record?.night);
+  return targetUid === null || night === null ? null : { targetUid, night };
+}
+
+export function parseNightAction(actorUid: string, value: unknown): NightAction | null {
+  const record = asRecord(value);
+  if (record === null) return null;
+
+  return {
+    actorUid,
+    targetUid: asString(record.targetUid),
+    pickedAtMs: asNumber(record.pickedAt),
+    verdict: typeof record.verdict === "boolean" ? record.verdict : null,
+  };
+}
+
+export function parseStepActions(value: unknown): NightAction[] {
+  return Object.entries(asRecord(value) ?? {}).flatMap(([uid, entry]) => {
+    const action = parseNightAction(uid, entry);
+    return action === null ? [] : [action];
+  });
+}
+
+export function parseNightActions(value: unknown): NightActions {
+  const record = asRecord(value);
+  return {
+    mafia: parseStepActions(record?.mafia),
+    doctor: parseStepActions(record?.doctor),
+    detective: parseStepActions(record?.detective),
+  };
+}
+
+export function parseHostNotes(value: unknown): HostNotes {
+  const record = asRecord(value);
+  return {
+    lockedKillUid: asString(record?.lockedKillUid),
+    lastSaves: Object.fromEntries(
+      Object.entries(asRecord(record?.lastSaves) ?? {}).flatMap(([uid, entry]) => {
+        const lastSave = parseLastSave(entry);
+        return lastSave === null ? [] : [[uid, lastSave]];
+      }),
+    ),
+  };
+}
+
+/** Newest first. */
+export function parseAnnouncements(value: unknown): Announcement[] {
+  return Object.entries(asRecord(value) ?? {})
+    .flatMap(([id, entry]) => {
+      const record = asRecord(entry);
+      const text = asString(record?.text);
+      const icon = asMember(record?.icon, ANNOUNCEMENT_ICONS);
+      const ts = asNumber(record?.ts);
+      return text === null || icon === null || ts === null ? [] : [{ id, text, icon, ts }];
+    })
+    .sort((a, b) => b.ts - a.ts);
 }

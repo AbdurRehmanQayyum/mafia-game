@@ -6,6 +6,10 @@ export const ROOM_CODE_LENGTH = 4;
 export const PLAYER_NAME_MAX_LENGTH = 20;
 
 export const MAX_PLAYERS = 20;
+export const MIN_TIMER_SECONDS = 5;
+export const MAX_TIMER_SECONDS = 600;
+/** How many announcements the feed keeps. */
+export const ANNOUNCEMENT_FEED_SIZE = 8;
 export const MIN_PLAYERS: Readonly<Record<GameMode, number>> = { full: 5, quick: 3 };
 
 export const DEFAULT_ROLE_COUNTS: RoleCounts = {

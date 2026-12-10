@@ -74,11 +74,76 @@
           "$uid": {
             ".read": "auth != null && auth.uid === $uid",
             ".write": "auth != null && newData.parent().parent().child('meta/hostUid').val() === auth.uid",
-            ".validate": "newData.hasChildren(['role'])",
+            ".validate": "newData.hasChildren(['role', 'isMafia'])",
             "role": {
               ".validate": "newData.isString() && newData.val().matches(/^(mafia|doctor|detective|civilian)$/)"
             },
+            "isMafia": {
+              ".read": "auth != null && root.child('rooms/' + $code + '/private/' + auth.uid + '/role').val() === 'detective' && root.child('rooms/' + $code + '/night/actions/detective/' + auth.uid + '/targetUid').val() === $uid",
+              ".validate": "newData.isBoolean() && newData.val() === (newData.parent().child('role').val() === 'mafia')"
+            },
             "mafiaTeamUids": { "$teammate": { ".validate": "newData.val() === true" } },
+            "lastSave": {
+              ".validate": "newData.hasChildren(['targetUid', 'night'])",
+              "targetUid": { ".validate": "newData.isString()" },
+              "night": { ".validate": "newData.isNumber()" },
+              "$other": { ".validate": false }
+            },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "night": {
+          "actions": {
+            ".read": "auth != null && root.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid",
+            ".write": "auth != null && root.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid && !newData.exists()",
+            "$step": {
+              ".read": "auth != null && $step === 'mafia' && root.child('rooms/' + $code + '/private/' + auth.uid + '/role').val() === 'mafia' && root.child('rooms/' + $code + '/players/' + auth.uid + '/alive').val() === true",
+              "$uid": {
+                ".read": "auth != null && auth.uid === $uid",
+                ".write": "auth != null && auth.uid === $uid && newData.exists() && ($step === 'mafia' || $step === 'doctor' || $step === 'detective') && root.child('rooms/' + $code + '/state/phase').val() === 'night' && root.child('rooms/' + $code + '/state/dealtUids/' + auth.uid).exists() && root.child('rooms/' + $code + '/players/' + auth.uid + '/alive').val() === true && root.child('rooms/' + $code + '/private/' + auth.uid + '/role').val() === $step && ($step !== 'detective' || !data.child('targetUid').exists() || newData.child('targetUid').val() === data.child('targetUid').val())",
+                ".validate": "newData.hasChildren(['readyAt'])",
+                "readyAt": {
+                  ".validate": "newData.val() === now || newData.val() === data.val()"
+                },
+                "targetUid": {
+                  ".validate": "newData.isString() && root.child('rooms/' + $code + '/state/step').val() === $step && root.child('rooms/' + $code + '/state/dealtUids/' + newData.val()).exists() && root.child('rooms/' + $code + '/players/' + newData.val() + '/alive').val() === true && (newData.val() === data.val() || newData.parent().child('pickedAt').val() === now) && ($step !== 'mafia' || root.child('rooms/' + $code + '/private/' + newData.val() + '/isMafia').val() === false) && ($step !== 'doctor' || root.child('rooms/' + $code + '/private/' + auth.uid + '/lastSave/targetUid').val() !== newData.val() || root.child('rooms/' + $code + '/private/' + auth.uid + '/lastSave/night').val() !== root.child('rooms/' + $code + '/state/nightNumber').val() - 1) && ($step !== 'detective' || newData.val() !== auth.uid)"
+                },
+                "pickedAt": {
+                  ".validate": "newData.val() === now || newData.val() === data.val()"
+                },
+                "verdict": {
+                  ".validate": "$step === 'detective' && newData.isBoolean() && root.child('rooms/' + $code + '/night/actions/detective/' + $uid + '/targetUid').exists() && newData.val() === root.child('rooms/' + $code + '/private/' + root.child('rooms/' + $code + '/night/actions/detective/' + $uid + '/targetUid').val() + '/isMafia').val()"
+                },
+                "$other": { ".validate": false }
+              }
+            }
+          },
+          "hostOnly": {
+            ".read": "auth != null && root.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid",
+            ".write": "auth != null && root.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid",
+            "lockedKillUid": { ".validate": "newData.isString()" },
+            "lastSaves": {
+              "$uid": {
+                ".validate": "newData.hasChildren(['targetUid', 'night'])",
+                "targetUid": { ".validate": "newData.isString()" },
+                "night": { ".validate": "newData.isNumber()" },
+                "$other": { ".validate": false }
+              }
+            },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "announcements": {
+          ".read": "auth != null && root.child('rooms/' + $code + '/players/' + auth.uid).exists()",
+          ".write": "auth != null && root.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid",
+          ".indexOn": ["ts"],
+          "$id": {
+            ".validate": "newData.hasChildren(['text', 'icon', 'ts'])",
+            "text": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 300" },
+            "icon": { ".validate": "newData.isString() && newData.val().matches(/^(kill|save|detective|day|night|vote|info)$/)" },
+            "ts": { ".validate": "newData.isNumber()" },
             "$other": { ".validate": false }
           }
         }

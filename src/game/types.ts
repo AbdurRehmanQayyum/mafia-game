@@ -51,8 +51,47 @@ export type Player = Readonly<{
   spectator: boolean;
 }>;
 
+/** A Doctor's earlier protection, which they may not repeat the following night. */
+export type LastSave = Readonly<{ targetUid: string; night: number }>;
+
 /** Secret per-player data. Only its owner can ever read it. */
 export type PrivateInfo = Readonly<{
   role: Role;
   mafiaTeamUids: readonly string[];
+  lastSave: LastSave | null;
+}>;
+
+/** What one player has done during their night step. */
+export type NightAction = Readonly<{
+  actorUid: string;
+  targetUid: string | null;
+  /** When the current target was chosen, in server time. */
+  pickedAtMs: number | null;
+  /** Detective only. The database rejects a value that contradicts the deal. */
+  verdict: boolean | null;
+}>;
+
+export type NightActions = Readonly<Record<NightStep, readonly NightAction[]>>;
+
+/** The engine's working notes for the running game. Only the host can read them. */
+export type HostNotes = Readonly<{
+  /** The Mafia's agreed victim, fixed when their step ends. */
+  lockedKillUid: string | null;
+  lastSaves: Readonly<Record<string, LastSave>>;
+}>;
+
+export type AnnouncementIcon = "kill" | "save" | "detective" | "day" | "night" | "vote" | "info";
+
+export type AnnouncementDraft = Readonly<{
+  /** Unique within one night, so writing it twice cannot duplicate it. */
+  key: string;
+  icon: AnnouncementIcon;
+  text: string;
+}>;
+
+export type Announcement = Readonly<{
+  id: string;
+  icon: AnnouncementIcon;
+  text: string;
+  ts: number;
 }>;

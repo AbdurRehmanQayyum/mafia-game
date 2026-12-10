@@ -2,6 +2,7 @@ import { HostSetupPanel } from "@/components/HostSetupPanel";
 import { RoleCard } from "@/components/RoleCard";
 import { Panel } from "@/components/ui/Panel";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { nameOf } from "@/game/playerName";
 import type { JoinedRoom } from "@/store/roomStore";
 
 function OwnSeat({ room }: Readonly<{ room: JoinedRoom }>) {
@@ -19,9 +20,7 @@ function OwnSeat({ room }: Readonly<{ room: JoinedRoom }>) {
 
   if (room.ownRole === null) return <Skeleton className="h-104 w-full max-w-72" />;
 
-  const teammateNames = room.ownRole.mafiaTeamUids.map(
-    (uid) => room.players.find((player) => player.uid === uid)?.name ?? "A player who left",
-  );
+  const teammateNames = room.ownRole.mafiaTeamUids.map((uid) => nameOf(room.players, uid));
 
   // Keyed by round so a reshuffle always starts face down.
   return (

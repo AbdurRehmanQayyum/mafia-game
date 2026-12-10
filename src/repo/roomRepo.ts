@@ -2,7 +2,7 @@ import { get, onValue, remove, serverTimestamp, set, update, type Unsubscribe } 
 import { DEFAULT_ROLE_COUNTS, DEFAULT_TIMERS } from "@/game/constants";
 import { generateRoomCode } from "@/game/roomCode";
 import { isGameInProgress } from "@/game/setup";
-import type { GameMode, Player, RoleCounts, RoomMeta, RoomState } from "@/game/types";
+import type { GameMode, PhaseTimers, Player, RoleCounts, RoomMeta, RoomState } from "@/game/types";
 import { parseMeta, parsePlayer, parsePlayers, parseState } from "@/repo/parsers";
 import { roomRef } from "@/repo/roomRef";
 
@@ -121,6 +121,10 @@ export function subscribeOwnPlayer(
 
 export function updateRoleCounts(code: string, counts: RoleCounts): Promise<void> {
   return set(roomRef(code, "meta/roleCounts"), counts);
+}
+
+export function updateTimers(code: string, timers: PhaseTimers): Promise<void> {
+  return set(roomRef(code, "meta/timers"), timers);
 }
 
 export function updateHostPlays(code: string, hostPlays: boolean): Promise<void> {

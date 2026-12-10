@@ -3,7 +3,7 @@
 A web app that replaces the paper chits in an in-person game of Mafia. Every player joins on their own phone.
 
 - **Quick Assign**: deals secret roles; the group plays out loud.
-- **Full Game**: the app moderates night actions, announcements, voting and the winner. (Not playable yet.)
+- **Full Game**: the app moderates night actions, announcements, voting and the winner. Nights work today; voting and the winner come in Milestone 5, so discussion currently leads straight back into night.
 
 ## Status
 
@@ -12,12 +12,12 @@ A web app that replaces the paper chits in an in-person game of Mafia. Every pla
 | 1 | Scaffold, static export, theme, home screen | Done |
 | 2 | Firebase auth, create/join, presence, member strip, spectators | Done |
 | 3 | Quick Assign end to end | Done |
-| 4 | Night engine | Next |
-| 5 | Day, voting, win detection, end screen | |
+| 4 | Night engine, announcements, phase theming | Done |
+| 5 | Day, voting, win detection, end screen | Next |
 | 6 | Polish and host controls | |
 | 7 | Database rules hardening and deployment | |
 
-Milestones 2 and 3 have been tested against the local Firebase emulators, not yet against a hosted project.
+Milestones 2 to 4 have been tested against the local Firebase emulators, not yet against a hosted project.
 
 ## Develop
 
@@ -41,7 +41,7 @@ npm run dev
 1. Put `NEXT_PUBLIC_FIREBASE_USE_EMULATOR=true` in `.env.local`.
 2. `npm run build`
 3. `npm run emulators`
-4. Open http://localhost:5005. For a second and third player use http://127.0.0.1:5005 and http://p3.localhost:5005, since each address has its own identity.
+4. Open http://localhost:5005. For more players use http://127.0.0.1:5005, http://p3.localhost:5005, http://p4.localhost:5005 and so on, since each address has its own identity. A Full Game needs five.
 
 Set the flag back to `false` and rebuild before deploying.
 
@@ -64,8 +64,10 @@ Set the flag back to `false` and rebuild before deploying.
 - `private/$uid` is readable only by that player. The host can write it and cannot read it back.
 - Nobody can list rooms. The player list is readable only by people in the room.
 - Players cannot change the phase, role counts, or their own alive and spectator flags.
+- A night action can only be written by a living player whose role matches the step. The rules also block Mafia targeting Mafia, a Doctor saving the same player two nights running, and a second Detective check.
+- A Detective can read one extra fact, whether their chosen suspect is Mafia, and only after committing to that suspect. The rules reject a false verdict, so the host can announce it without reading any role.
 
-**Trust boundary.** The host's browser performs the shuffle, so a host who instruments their own client (or watches its outgoing network traffic) could learn the deal. This matches the paper version, where the organiser folds the chits. Everything else is enforced by the database.
+**Trust boundary.** The host's browser performs the shuffle and runs the game. The app never shows the host anyone's role, but a host who instruments their own client or watches its network traffic could learn them: from the outgoing deal, or from the night actions, which are keyed by player. This matches the paper version, where the organiser folds the chits. Everything between players is enforced by the database.
 
 Closing a room deletes its data. Abandoned rooms have to be removed by hand in the Firebase console.
 

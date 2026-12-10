@@ -1,9 +1,10 @@
 "use client";
 
-import { Shuffle } from "lucide-react";
+import { Play, Shuffle } from "lucide-react";
 import { CloseRoomButton } from "@/components/CloseRoomButton";
 import { useAsyncTask } from "@/components/hooks/useAsyncTask";
 import { RoleStepper } from "@/components/RoleStepper";
+import { TimerSettings } from "@/components/TimerSettings";
 import { Button } from "@/components/ui/Button";
 import { ErrorText } from "@/components/ui/ErrorText";
 import { Panel } from "@/components/ui/Panel";
@@ -20,15 +21,19 @@ import { useRoomStore, type JoinedRoom } from "@/store/roomStore";
 export function HostSetupPanel({ room }: Readonly<{ room: JoinedRoom }>) {
   const setRoleCounts = useRoomStore((store) => store.setRoleCounts);
   const setHostPlays = useRoomStore((store) => store.setHostPlays);
+  const setTimers = useRoomStore((store) => store.setTimers);
   const deal = useRoomStore((store) => store.deal);
+  const startGame = useRoomStore((store) => store.startGame);
   const settings = useAsyncTask();
   const dealing = useAsyncTask();
 
-  const { mode, roleCounts, hostPlays } = room.meta;
+  const { mode, roleCounts, hostPlays, timers } = room.meta;
   const playerCount = selectParticipants(room.players, hostPlays).length;
   const { errors, warnings } = reviewSetup(mode, roleCounts, playerCount);
-  const hasDealt = room.roomState.round > 0;
-  const canStart = mode === "quick";
+  const isFullGame = mode === "full";
+  const StartIcon = isFullGame ? Play : Shuffle;
+  let startLabel = room.roomState.round > 0 ? "Reshuffle" : "Deal roles";
+  if (isFullGame) startLabel = "Start game";
 
   return (
     <Panel title="Set up roles">
@@ -73,6 +78,10 @@ export function HostSetupPanel({ room }: Readonly<{ room: JoinedRoom }>) {
         />
       </label>
 
+      {isFullGame && (
+        <TimerSettings timers={timers} onChange={(next) => settings.run(() => setTimers(next))} />
+      )}
+
       {errors.length > 0 && (
         <ul aria-live="polite" className="flex flex-col gap-1 text-sm text-accent">
           {errors.map((error) => (
@@ -87,18 +96,12 @@ export function HostSetupPanel({ room }: Readonly<{ room: JoinedRoom }>) {
       ))}
 
       <Button
-        disabled={!canStart || errors.length > 0 || dealing.isPending}
-        onClick={() => dealing.run(deal)}
+        disabled={errors.length > 0 || dealing.isPending}
+        onClick={() => dealing.run(isFullGame ? startGame : deal)}
       >
-        <Shuffle aria-hidden className="size-4" />
-        {hasDealt ? "Reshuffle" : "Deal roles"}
+        <StartIcon aria-hidden className="size-4" />
+        {startLabel}
       </Button>
-      {!canStart && (
-        <p className="text-sm text-muted">
-          Full Game can&apos;t start yet: the night engine isn&apos;t built. Create a Quick Assign
-          room to play now.
-        </p>
-      )}
       <ErrorText message={dealing.error ?? settings.error} />
       <CloseRoomButton />
     </Panel>

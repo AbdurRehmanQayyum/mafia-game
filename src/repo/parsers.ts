@@ -5,6 +5,9 @@ import { ROLES } from "@/game/roles";
 import type {
   Announcement,
   AnnouncementIcon,
+  Ballots,
+  ChatKind,
+  ChatMessage,
   GameMode,
   HostNotes,
   LastSave,
@@ -13,13 +16,18 @@ import type {
   Phase,
   Player,
   PrivateInfo,
+  Reveals,
   RoomMeta,
   RoomState,
+  Tally,
+  Winner,
 } from "@/game/types";
 
 type UnknownRecord = Readonly<Record<string, unknown>>;
 
 const GAME_MODES: readonly GameMode[] = ["quick", "full"];
+const WINNERS: readonly Winner[] = ["town", "mafia"];
+const CHAT_KINDS: readonly ChatKind[] = ["player", "lastwords"];
 const ANNOUNCEMENT_ICONS: readonly AnnouncementIcon[] = [
   "kill",
   "save",
@@ -58,6 +66,16 @@ function asMember<T extends string>(value: unknown, members: readonly T[]): T | 
 
 function keysOf(value: unknown): string[] {
   return Object.keys(asRecord(value) ?? {});
+}
+
+/** Parses every child of a node, dropping the ones that don't parse. */
+function parseEach<T>(value: unknown, parse: (entry: unknown) => T | null): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(asRecord(value) ?? {}).flatMap(([key, entry]) => {
+      const parsed = parse(entry);
+      return parsed === null ? [] : [[key, parsed]];
+    }),
+  );
 }
 
 function withNumberOverrides<K extends string>(
@@ -100,6 +118,7 @@ export function parseState(value: unknown): RoomState | null {
     step: asMember(record.step, NIGHT_STEPS),
     timerEndsAtMs: asNumber(record.timerEndsAtMs),
     dealtUids: keysOf(record.dealtUids),
+    winner: asMember(record.winner, WINNERS),
   };
 }
 
@@ -177,13 +196,46 @@ export function parseHostNotes(value: unknown): HostNotes {
   const record = asRecord(value);
   return {
     lockedKillUid: asString(record?.lockedKillUid),
-    lastSaves: Object.fromEntries(
-      Object.entries(asRecord(record?.lastSaves) ?? {}).flatMap(([uid, entry]) => {
-        const lastSave = parseLastSave(entry);
-        return lastSave === null ? [] : [[uid, lastSave]];
-      }),
-    ),
+    lastSaves: parseEach(record?.lastSaves, parseLastSave),
   };
+}
+
+export function parseReveals(value: unknown): Reveals {
+  return parseEach(value, (entry) => asMember(entry, ROLES));
+}
+
+/** The `votes` node, where each voter holds `{ target }`. */
+export function parseBallots(value: unknown): Ballots {
+  return parseEach(value, (entry) => asString(asRecord(entry)?.target));
+}
+
+export function parseTally(value: unknown): Tally | null {
+  const record = asRecord(value);
+  const day = asNumber(record?.day);
+  if (record === null || day === null) return null;
+
+  return {
+    day,
+    condemnedUid: asString(record.condemnedUid),
+    ballots: parseEach(record.ballots, asString),
+  };
+}
+
+/** Oldest first. */
+export function parseChat(value: unknown): ChatMessage[] {
+  return Object.entries(asRecord(value) ?? {})
+    .flatMap(([id, entry]) => {
+      const record = asRecord(entry);
+      const uid = asString(record?.uid);
+      const name = asString(record?.name);
+      const text = asString(record?.text);
+      const ts = asNumber(record?.ts);
+      const kind = asMember(record?.kind, CHAT_KINDS);
+      return uid === null || name === null || text === null || ts === null || kind === null
+        ? []
+        : [{ id, uid, name, text, ts, kind }];
+    })
+    .sort((a, b) => a.ts - b.ts);
 }
 
 /** Newest first. */

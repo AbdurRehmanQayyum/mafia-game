@@ -1,5 +1,6 @@
 import { ANNOUNCEMENT_ICONS } from "@/components/announcementIcons";
 import { Panel } from "@/components/ui/Panel";
+import { ANNOUNCEMENT_FEED_SIZE } from "@/game/constants";
 import type { Announcement } from "@/game/types";
 
 const TIME_FORMAT = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" });
@@ -13,8 +14,8 @@ export function AnnouncementFeed({
       {announcements.length === 0 ? (
         <p className="text-sm text-muted">Nothing yet.</p>
       ) : (
-        <ol className="flex flex-col gap-2">
-          {announcements.map(({ id, icon, text, ts }, index) => {
+        <ol className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+          {announcements.slice(0, ANNOUNCEMENT_FEED_SIZE).map(({ id, icon, text, ts }, index) => {
             const { Icon, color } = ANNOUNCEMENT_ICONS[icon];
             const isNewest = index === 0;
             return (

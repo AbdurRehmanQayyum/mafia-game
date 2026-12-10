@@ -49,7 +49,7 @@ export function AnnouncementToast({
               return (
                 <li key={id} className="flex items-center gap-3 font-semibold">
                   <Icon aria-hidden className={`size-6 shrink-0 ${color}`} />
-                  {text}
+                  <span className="min-w-0 wrap-break-word">{text}</span>
                 </li>
               );
             })}

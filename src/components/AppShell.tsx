@@ -14,8 +14,11 @@ import { isGameInProgress } from "@/game/setup";
 import { useJoinedRoom, type JoinedRoom } from "@/store/roomStore";
 
 function Screen({ room }: Readonly<{ room: JoinedRoom }>) {
-  if (isGameInProgress(room.meta.mode, room.roomState.phase)) return <GameScreen room={room} />;
-  if (room.roomState.phase === "assigned") return <AssignedScreen room={room} />;
+  const { phase } = room.roomState;
+  if (isGameInProgress(room.meta.mode, phase) || phase === "ended") {
+    return <GameScreen room={room} />;
+  }
+  if (phase === "assigned") return <AssignedScreen room={room} />;
   return <LobbyScreen room={room} />;
 }
 

@@ -43,6 +43,7 @@
           "nightNumber": { ".validate": "newData.isNumber()" },
           "timerEndsAtMs": { ".validate": "newData.isNumber()" },
           "dealtUids": { "$uid": { ".validate": "newData.val() === true" } },
+          "winner": { ".validate": "newData.isString() && newData.val().matches(/^(town|mafia)$/)" },
           "$other": { ".validate": false }
         },
 
@@ -76,6 +77,7 @@
             ".write": "auth != null && newData.parent().parent().child('meta/hostUid').val() === auth.uid",
             ".validate": "newData.hasChildren(['role', 'isMafia'])",
             "role": {
+              ".read": "auth != null && root.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid && (root.child('rooms/' + $code + '/state/phase').val() === 'ended' || root.child('rooms/' + $code + '/tally/condemnedUid').val() === $uid)",
               ".validate": "newData.isString() && newData.val().matches(/^(mafia|doctor|detective|civilian)$/)"
             },
             "isMafia": {
@@ -144,6 +146,60 @@
             "text": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 300" },
             "icon": { ".validate": "newData.isString() && newData.val().matches(/^(kill|save|detective|day|night|vote|info)$/)" },
             "ts": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "votes": {
+          ".read": "auth != null && root.child('rooms/' + $code + '/players/' + auth.uid).exists() && root.child('rooms/' + $code + '/state/phase').val() === 'dusk'",
+          ".write": "auth != null && root.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid && !newData.exists()",
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid && newData.exists() && root.child('rooms/' + $code + '/state/phase').val() === 'vote' && root.child('rooms/' + $code + '/state/dealtUids/' + auth.uid).exists() && root.child('rooms/' + $code + '/players/' + auth.uid + '/alive').val() === true",
+            ".validate": "newData.hasChildren(['target'])",
+            "target": {
+              ".validate": "newData.isString() && (newData.val() === 'abstain' || (root.child('rooms/' + $code + '/state/dealtUids/' + newData.val()).exists() && root.child('rooms/' + $code + '/players/' + newData.val() + '/alive').val() === true))"
+            },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "tally": {
+          ".read": "auth != null && root.child('rooms/' + $code + '/players/' + auth.uid).exists()",
+          ".write": "auth != null && root.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid",
+          ".validate": "newData.hasChildren(['day'])",
+          "day": { ".validate": "newData.isNumber()" },
+          "condemnedUid": { ".validate": "newData.isString()" },
+          "ballots": { "$voter": { ".validate": "newData.isString()" } },
+          "$other": { ".validate": false }
+        },
+
+        "reveals": {
+          ".read": "auth != null && root.child('rooms/' + $code + '/players/' + auth.uid).exists()",
+          ".write": "auth != null && root.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid",
+          "$uid": {
+            ".validate": "(root.child('rooms/' + $code + '/state/phase').val() === 'ended' || root.child('rooms/' + $code + '/tally/condemnedUid').val() === $uid) && newData.val() === root.child('rooms/' + $code + '/private/' + $uid + '/role').val()"
+          }
+        },
+
+        "farewells": {
+          ".read": "auth != null && root.child('rooms/' + $code + '/players/' + auth.uid).exists()",
+          ".write": "auth != null && root.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid",
+          "$uid": { ".validate": "newData.isNumber()" }
+        },
+
+        "chat": {
+          ".read": "auth != null && root.child('rooms/' + $code + '/players/' + auth.uid).exists()",
+          ".write": "auth != null && root.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid && !newData.exists()",
+          ".indexOn": ["ts", "kind"],
+          "$id": {
+            ".write": "auth != null && !data.exists() && newData.child('uid').val() === auth.uid && root.child('rooms/' + $code + '/state/dealtUids/' + auth.uid).exists() && ($id === 'lw-' + auth.uid ? (newData.child('kind').val() === 'lastwords' && root.child('rooms/' + $code + '/players/' + auth.uid + '/alive').val() === false && root.child('rooms/' + $code + '/farewells/' + auth.uid).exists() && now <= root.child('rooms/' + $code + '/farewells/' + auth.uid).val() + 2000) : (!$id.beginsWith('lw-') && newData.child('kind').val() === 'player' && root.child('rooms/' + $code + '/state/phase').val() === 'discussion' && root.child('rooms/' + $code + '/players/' + auth.uid + '/alive').val() === true))",
+            ".validate": "newData.hasChildren(['uid', 'name', 'text', 'ts', 'kind'])",
+            "uid": { ".validate": "newData.val() === auth.uid" },
+            "name": { ".validate": "newData.val() === root.child('rooms/' + $code + '/players/' + auth.uid + '/name').val()" },
+            "text": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200" },
+            "ts": { ".validate": "newData.val() === now" },
+            "kind": { ".validate": "newData.val() === 'player' || newData.val() === 'lastwords'" },
             "$other": { ".validate": false }
           }
         }

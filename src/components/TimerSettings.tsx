@@ -11,6 +11,8 @@ const FIELDS: readonly TimerField[] = [
   { key: "doctor", label: "Doctor turn", stepSeconds: 5 },
   { key: "detective", label: "Detective turn", stepSeconds: 5 },
   { key: "discussion", label: "Discussion", stepSeconds: 15 },
+  { key: "voting", label: "Voting", stepSeconds: 5 },
+  { key: "lastWords", label: "Last words", stepSeconds: 5 },
 ];
 
 type TimerSettingsProps = Readonly<{

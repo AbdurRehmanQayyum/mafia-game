@@ -3,7 +3,7 @@
 A web app that replaces the paper chits in an in-person game of Mafia. Every player joins on their own phone.
 
 - **Quick Assign**: deals secret roles; the group plays out loud.
-- **Full Game**: the app moderates night actions, announcements, voting and the winner. Nights work today; voting and the winner come in Milestone 5, so discussion currently leads straight back into night.
+- **Full Game**: the app moderates night actions, announcements, day chat, voting, last words and the winner.
 
 ## Status
 
@@ -13,11 +13,11 @@ A web app that replaces the paper chits in an in-person game of Mafia. Every pla
 | 2 | Firebase auth, create/join, presence, member strip, spectators | Done |
 | 3 | Quick Assign end to end | Done |
 | 4 | Night engine, announcements, phase theming | Done |
-| 5 | Day, voting, win detection, end screen | Next |
-| 6 | Polish and host controls | |
+| 5 | Day chat, voting, last words, win detection, end screen | Done |
+| 6 | Polish and host controls | Next |
 | 7 | Database rules hardening and deployment | |
 
-Milestones 2 to 4 have been tested against the local Firebase emulators, not yet against a hosted project.
+Milestones 2 to 5 have been tested against the local Firebase emulators, not yet against a hosted project.
 
 ## Develop
 
@@ -61,11 +61,13 @@ Set the flag back to `false` and rebuild before deploying.
 
 `database.rules.json` is the enforcement. The UI hiding something is never what keeps it secret.
 
-- `private/$uid` is readable only by that player. The host can write it and cannot read it back.
+- `private/$uid` is readable only by that player. The host writes it and can read back just the role, and only when the whole table is about to learn it: for the player who has just been voted out, and for everyone once the game is over. The rules also reject a published role that does not match the real one.
 - Nobody can list rooms. The player list is readable only by people in the room.
 - Players cannot change the phase, role counts, or their own alive and spectator flags.
 - A night action can only be written by a living player whose role matches the step. The rules also block Mafia targeting Mafia, a Doctor saving the same player two nights running, and a second Detective check.
 - A Detective can read one extra fact, whether their chosen suspect is Mafia, and only after committing to that suspect. The rules reject a false verdict, so the host can announce it without reading any role.
+- A vote is readable only by its voter until voting closes, the host included.
+- Chat accepts at most 200 characters, under the sender's own name, from living players during discussion. An eliminated player gets one last-words message inside a short window. Messages are shown as plain text.
 
 **Trust boundary.** The host's browser performs the shuffle and runs the game. The app never shows the host anyone's role, but a host who instruments their own client or watches its network traffic could learn them: from the outgoing deal, or from the night actions, which are keyed by player. This matches the paper version, where the organiser folds the chits. Everything between players is enforced by the database.
 

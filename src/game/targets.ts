@@ -1,5 +1,5 @@
 /** Who a player may choose during their night step. */
-import { livingParticipants } from "./engine";
+import { livingParticipants } from "./participants";
 import type { NightStep, Player, PrivateInfo, RoomState } from "./types";
 
 export type TargetOption = Readonly<{

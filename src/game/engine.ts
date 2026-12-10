@@ -1,21 +1,30 @@
 /**
- * The night state machine. Pure: the host feeds it what it can see and applies the move
- * it returns. It never needs to know anyone's role.
+ * The game's state machine. Pure: the host feeds it what it can see and applies the move
+ * it returns. The only roles it ever sees are ones the whole table is about to learn.
  */
 import { announcements } from "./announcements";
+import { livingParticipants } from "./participants";
+import { nameOf } from "./playerName";
 import type {
   Announcement,
   AnnouncementDraft,
+  Ballots,
+  ChatMessage,
   HostNotes,
   NightAction,
   NightActions,
   NightStep,
   PhaseTimers,
   Player,
+  Reveals,
   Role,
   RoleCounts,
   RoomState,
+  Tally,
+  Winner,
 } from "./types";
+import { condemnedBy, validBallots, votesFor } from "./vote";
+import { countLivingMafia, findWinner } from "./winner";
 
 export const NIGHT_STEPS: readonly NightStep[] = ["mafia", "doctor", "detective"];
 
@@ -26,6 +35,9 @@ export const PICK_SETTLE_MS = 1_500;
 /** Time for the Detective to read the verdict before the night moves on. */
 export const VERDICT_LINGER_MS = 5_000;
 export const DAWN_MS = 7_000;
+export const DUSK_MS = 10_000;
+/** Time kept after the last-words window closes, so the message can be read. */
+const AFTER_LAST_WORDS_MS = 3_000;
 
 export type EngineView = Readonly<{
   /** Server time. */
@@ -34,9 +46,13 @@ export type EngineView = Readonly<{
   roleCounts: RoleCounts;
   timers: PhaseTimers;
   players: readonly Player[];
-  mafiaAlive: number;
   actions: NightActions;
   notes: HostNotes;
+  reveals: Reveals;
+  tally: Tally | null;
+  /** The last-words messages posted so far. */
+  lastWords: readonly ChatMessage[];
+  announcedIds: readonly string[];
 }>;
 
 export type NightResolution = Readonly<{
@@ -46,10 +62,23 @@ export type NightResolution = Readonly<{
   announcements: readonly AnnouncementDraft[];
 }>;
 
+export type VoteResolution = Readonly<{
+  tally: Tally;
+  endsAtMs: number;
+  /** Until when the condemned player may post their last words. */
+  lastWordsEndAtMs: number;
+  announcements: readonly AnnouncementDraft[];
+}>;
+
 export type NightOpening = Readonly<{
   kind: "nightFalls";
   nightNumber: number;
   step: NightStep;
+  endsAtMs: number;
+  announcements: readonly AnnouncementDraft[];
+}>;
+
+type TimedPhase = Readonly<{
   endsAtMs: number;
   announcements: readonly AnnouncementDraft[];
 }>;
@@ -62,12 +91,17 @@ export type Move =
       endsAtMs: number;
       lockedKillUid: string | null;
     }>
-  | (Readonly<{ kind: "dawn"; endsAtMs: number }> & NightResolution)
-  | Readonly<{
-      kind: "discussion";
-      endsAtMs: number;
-      announcements: readonly AnnouncementDraft[];
-    }>;
+  | (Readonly<{ kind: "dawn"; endsAtMs: number; lastWordsEndAtMs: number }> & NightResolution)
+  | (Readonly<{ kind: "discussion" }> & TimedPhase)
+  | (Readonly<{ kind: "openVote" }> & TimedPhase)
+  | Readonly<{ kind: "closeVote"; endsAtMs: number }>
+  /** The ballots are now readable: count them. */
+  | Readonly<{ kind: "countVotes" }>
+  /** The condemned player's role is now readable: announce it. */
+  | Readonly<{ kind: "revealRole"; uid: string; name: string; votes: number }>
+  | Readonly<{ kind: "announce"; announcements: readonly AnnouncementDraft[] }>
+  | Readonly<{ kind: "gameOver"; winner: Winner; announcements: readonly AnnouncementDraft[] }>
+  | Readonly<{ kind: "revealAll"; uids: readonly string[] }>;
 
 /** The step this player is being asked to act in right now, if any. */
 export function activeStepFor(
@@ -89,11 +123,9 @@ export function visibleDeadline(state: RoomState, activeStep: NightStep | null):
   return state.timerEndsAtMs;
 }
 
-export function livingParticipants(
-  players: readonly Player[],
-  dealtUids: readonly string[],
-): readonly Player[] {
-  return players.filter((player) => player.alive && dealtUids.includes(player.uid));
+/** How long dawn or dusk lasts: longer when someone has last words to give. */
+export function aftermathMs(baseMs: number, someoneOut: boolean, timers: PhaseTimers): number {
+  return someoneOut ? Math.max(baseMs, timers.lastWords * 1000 + AFTER_LAST_WORDS_MS) : baseMs;
 }
 
 /** What was announced about one night, oldest first. */
@@ -124,6 +156,17 @@ function hasSettled(action: NightAction, now: number, delayMs: number): boolean 
   return action.pickedAtMs !== null && now - action.pickedAtMs >= delayMs;
 }
 
+/** The Mafia picks that count: those of living players. */
+function agreedKill(view: EngineView): string | null {
+  const living = new Set(
+    livingParticipants(view.players, view.state.dealtUids).map((player) => player.uid),
+  );
+  return agreedTarget(
+    view.actions.mafia.filter((pick) => living.has(pick.actorUid)),
+    countLivingMafia(view.roleCounts, view.players, view.state.dealtUids, view.reveals),
+  );
+}
+
 export function isStepOver(step: NightStep, view: EngineView): boolean {
   const endsAtMs = view.state.timerEndsAtMs;
   if (endsAtMs === null) return false;
@@ -133,7 +176,7 @@ export function isStepOver(step: NightStep, view: EngineView): boolean {
 
   if (step === "mafia") {
     return (
-      agreedTarget(actions, view.mafiaAlive) !== null &&
+      agreedKill(view) !== null &&
       actions.every((action) => hasSettled(action, view.now, PICK_SETTLE_MS))
     );
   }
@@ -184,6 +227,23 @@ export function resolveNight(view: EngineView, lockedKillUid: string | null): Ni
   return { eliminatedUid, saves, announcements: [outcome, ...findings] };
 }
 
+/** Counts a closed vote, ignoring any ballot that should not have been cast. */
+export function resolveVote(view: EngineView, ballots: Ballots): VoteResolution {
+  const living = new Set(
+    livingParticipants(view.players, view.state.dealtUids).map((player) => player.uid),
+  );
+  const counted = validBallots(ballots, living);
+  const condemnedUid = condemnedBy(counted);
+
+  return {
+    tally: { day: view.state.nightNumber, condemnedUid, ballots: counted },
+    endsAtMs: view.now + aftermathMs(DUSK_MS, condemnedUid !== null, view.timers),
+    lastWordsEndAtMs: view.now + view.timers.lastWords * 1000,
+    // A condemned player's verdict waits until their role can be read.
+    announcements: condemnedUid === null ? [announcements.noVerdict()] : [],
+  };
+}
+
 /** Every night opens with the Mafia, who are in every game. */
 export function openNight(nightNumber: number, now: number, timers: PhaseTimers): NightOpening {
   return {
@@ -195,42 +255,86 @@ export function openNight(nightNumber: number, now: number, timers: PhaseTimers)
   };
 }
 
-export function planNextMove(view: EngineView): Move | null {
+function planNight(view: EngineView): Move | null {
   const { state, now, timers } = view;
+  const { step } = state;
+  if (step === null || !isStepOver(step, view)) return null;
 
-  if (state.phase === "night") {
-    const { step } = state;
-    if (step === null || !isStepOver(step, view)) return null;
+  const lockedKillUid = step === "mafia" ? agreedKill(view) : view.notes.lockedKillUid;
+  const following = nextNightStep(step, view.roleCounts);
 
-    const lockedKillUid =
-      step === "mafia"
-        ? agreedTarget(view.actions.mafia, view.mafiaAlive)
-        : view.notes.lockedKillUid;
-    const following = nextNightStep(step, view.roleCounts);
+  if (following !== null) {
+    return {
+      kind: "nightStep",
+      step: following,
+      endsAtMs: now + timers[following] * 1000,
+      lockedKillUid,
+    };
+  }
 
-    if (following !== null) {
-      return {
-        kind: "nightStep",
-        step: following,
-        endsAtMs: now + timers[following] * 1000,
-        lockedKillUid,
-      };
+  const resolution = resolveNight(view, lockedKillUid);
+  return {
+    kind: "dawn",
+    endsAtMs: now + aftermathMs(DAWN_MS, resolution.eliminatedUid !== null, timers),
+    lastWordsEndAtMs: now + timers.lastWords * 1000,
+    ...resolution,
+  };
+}
+
+function gameOverMove(view: EngineView): Move | null {
+  const winner = findWinner(view.roleCounts, view.players, view.state.dealtUids, view.reveals);
+  if (winner === null) return null;
+  return { kind: "gameOver", winner, announcements: [announcements.gameOver(winner)] };
+}
+
+export function planNextMove(view: EngineView): Move | null {
+  const { state, now, timers, tally } = view;
+  if (state.phase === "lobby" || state.phase === "assigned") return null;
+
+  const unheard = view.lastWords.find(
+    ({ uid }) => !view.announcedIds.some((id) => id.endsWith(`-lastwords-${uid}`)),
+  );
+  if (unheard !== undefined) {
+    const { uid, name, text } = unheard;
+    return { kind: "announce", announcements: [announcements.lastWords(uid, name, text)] };
+  }
+
+  if (state.phase === "night") return planNight(view);
+
+  if (state.phase === "ended") {
+    const hidden = state.dealtUids.filter((uid) => view.reveals[uid] === undefined);
+    return hidden.length > 0 ? { kind: "revealAll", uids: hidden } : null;
+  }
+
+  if (state.phase === "dusk") {
+    if (tally?.day !== state.nightNumber) return { kind: "countVotes" };
+    const uid = tally.condemnedUid;
+    if (uid !== null && view.reveals[uid] === undefined) {
+      const name = nameOf(view.players, uid);
+      return { kind: "revealRole", uid, name, votes: votesFor(tally.ballots, uid) };
     }
-    return { kind: "dawn", endsAtMs: now + DAWN_MS, ...resolveNight(view, lockedKillUid) };
   }
 
   if (state.timerEndsAtMs === null || now < state.timerEndsAtMs) return null;
 
-  if (state.phase === "dawn") {
-    return {
-      kind: "discussion",
-      endsAtMs: now + timers.discussion * 1000,
-      announcements: [announcements.townAwakens()],
-    };
+  switch (state.phase) {
+    case "dawn":
+      return (
+        gameOverMove(view) ?? {
+          kind: "discussion",
+          endsAtMs: now + timers.discussion * 1000,
+          announcements: [announcements.townAwakens()],
+        }
+      );
+    case "discussion":
+      return {
+        kind: "openVote",
+        endsAtMs: now + timers.voting * 1000,
+        announcements: [announcements.votingBegins()],
+      };
+    case "vote":
+      return { kind: "closeVote", endsAtMs: now + DUSK_MS };
+    case "dusk":
+      return gameOverMove(view) ?? openNight(state.nightNumber + 1, now, timers);
   }
-
-  // Until voting exists, discussion leads straight back into night.
-  if (state.phase === "discussion") return openNight(state.nightNumber + 1, now, timers);
-
-  return null;
 }

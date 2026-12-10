@@ -1,27 +1,35 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { dealRoles } from "@/game/assign";
+import { parseChatText } from "@/game/chat";
+import { CHAT_MIN_INTERVAL_MS } from "@/game/constants";
 import { openNight } from "@/game/engine";
 import { reviewSetup, selectParticipants } from "@/game/setup";
 import type {
   Announcement,
+  ChatMessage,
   NightAction,
   PhaseTimers,
   Player,
   PrivateInfo,
+  Reveals,
   RoleCounts,
   RoomMeta,
   RoomState,
+  Tally,
 } from "@/game/types";
 import { subscribeAnnouncements } from "@/repo/announcementRepo";
 import { signIn } from "@/repo/authRepo";
+import * as chatRepo from "@/repo/chatRepo";
 import { subscribeServerOffset } from "@/repo/clockRepo";
-import { writeGameStart } from "@/repo/engineRepo";
+import { writeGameStart, writeNewGame } from "@/repo/engineRepo";
 import { clearIdentity } from "@/repo/identityRepo";
 import * as night from "@/repo/nightRepo";
 import { subscribeConnectivity, trackPresence, type Presence } from "@/repo/presenceRepo";
+import { subscribeFarewell, subscribeReveals, subscribeTally } from "@/repo/recordRepo";
 import { subscribeOwnRole, writeDeal } from "@/repo/roleRepo";
 import * as rooms from "@/repo/roomRepo";
+import * as votes from "@/repo/votesRepo";
 import { serverNow, setServerOffset } from "@/store/clock";
 import { describeError, UserFacingError } from "@/store/errors";
 import { runHostEngine } from "@/store/hostEngine";
@@ -53,6 +61,16 @@ type RoomData = Readonly<{
   teamPicks: readonly NightAction[];
   /** Newest first. */
   announcements: readonly Announcement[];
+  /** Oldest first. */
+  chat: readonly ChatMessage[];
+  /** This player's vote today. Everyone else's stays hidden until voting closes. */
+  ownVote: string | null;
+  /** The latest counted vote. */
+  tally: Tally | null;
+  /** The roles that have become public. */
+  reveals: Reveals;
+  /** When this player's chance to give last words closes. */
+  farewellEndsAtMs: number | null;
   /** Why the game is stuck, shown to the host. */
   engineProblem: string | null;
   isOffline: boolean;
@@ -71,6 +89,12 @@ type RoomActions = Readonly<{
   startGame: () => Promise<void>;
   /** Chooses a target for the night step now running. */
   pickTarget: (targetUid: string) => Promise<void>;
+  sendMessage: (input: string) => Promise<void>;
+  /** A player's uid, or an abstention. Can be changed until voting closes. */
+  castVote: (choice: string) => Promise<void>;
+  sendLastWords: (input: string) => Promise<void>;
+  /** Back to the lobby with the same players, ready to deal again. */
+  newGame: () => Promise<void>;
   closeRoom: () => Promise<void>;
 }>;
 
@@ -86,11 +110,16 @@ const INITIAL_DATA: RoomData = {
   ownAction: null,
   teamPicks: [],
   announcements: [],
+  chat: [],
+  ownVote: null,
+  tally: null,
+  reveals: {},
+  farewellEndsAtMs: null,
   engineProblem: null,
   isOffline: false,
 };
 
-const NO_SECRETS = { ownRole: null, ownAction: null, teamPicks: [] } as const;
+const NO_SECRETS = { ownRole: null, ownAction: null, teamPicks: [], ownVote: null } as const;
 
 type Session = {
   readonly code: string;
@@ -100,6 +129,7 @@ type Session = {
 };
 
 let activeSession: Session | null = null;
+let lastMessageAtMs = 0;
 
 export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) => {
   function dispose(session: Session, options: Readonly<{ markOffline: boolean }>) {
@@ -195,13 +225,14 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
       ),
     );
     keep(subscribeOwnRole(code, uid, (ownRole) => set({ ownRole }), onError));
-    keep(
-      subscribeAnnouncements(
-        code,
-        (announcements) => set({ announcements }),
-        () => undefined,
-      ),
-    );
+    // Like the player list, these are revoked along with the seat.
+    const ignore = () => undefined;
+    keep(subscribeAnnouncements(code, (announcements) => set({ announcements }), ignore));
+    keep(chatRepo.subscribeChat(code, (chat) => set({ chat }), ignore));
+    keep(subscribeTally(code, (tally) => set({ tally }), ignore));
+    keep(subscribeReveals(code, (reveals) => set({ reveals }), ignore));
+    keep(votes.subscribeOwnVote(code, uid, (ownVote) => set({ ownVote })));
+    keep(subscribeFarewell(code, uid, (farewellEndsAtMs) => set({ farewellEndsAtMs })));
     keep(
       subscribeConnectivity((connected) => {
         hasConnected ||= connected;
@@ -232,6 +263,13 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
     } catch (error) {
       fail(session, error);
     }
+  }
+
+  /** This player as the author of a message, or null before they are seated. */
+  function author() {
+    const { code, uid, players } = get();
+    const seat = players.find((player) => player.uid === uid);
+    return code === null || seat === undefined ? null : { code, seat };
   }
 
   /** The current room and a fresh deal for it, or an explanation of why not. */
@@ -320,6 +358,40 @@ export const useRoomStore = create<RoomData & RoomActions>()((set, get, store) =
       }
     },
 
+    sendMessage: async (input) => {
+      const sender = author();
+      const text = parseChatText(input);
+      if (sender === null || text === null) return;
+      if (Date.now() - lastMessageAtMs < CHAT_MIN_INTERVAL_MS) {
+        throw new UserFacingError("Slow down: one message per second.");
+      }
+      lastMessageAtMs = Date.now();
+      await chatRepo.sendMessage(sender.code, sender.seat, text);
+    },
+
+    castVote: async (choice) => {
+      const { code, uid } = get();
+      if (code !== null && uid !== null) await votes.castVote(code, uid, choice);
+    },
+
+    sendLastWords: async (input) => {
+      const sender = author();
+      const text = parseChatText(input);
+      if (sender !== null && text !== null) {
+        await chatRepo.sendLastWords(sender.code, sender.seat, text);
+      }
+    },
+
+    newGame: async () => {
+      const { code, players, roomState } = get();
+      if (code === null || roomState === null) return;
+      await writeNewGame(
+        code,
+        players.map((player) => player.uid),
+        roomState.dealtUids,
+      );
+    },
+
     closeRoom: async () => {
       const session = activeSession;
       if (session === null) return;
@@ -340,6 +412,11 @@ export type JoinedRoom = Readonly<{
   ownAction: NightAction | null;
   teamPicks: readonly NightAction[];
   announcements: readonly Announcement[];
+  chat: readonly ChatMessage[];
+  ownVote: string | null;
+  tally: Tally | null;
+  reveals: Reveals;
+  farewellEndsAtMs: number | null;
   engineProblem: string | null;
 }>;
 
@@ -356,6 +433,11 @@ export function useJoinedRoom(): JoinedRoom | null {
       ownAction: store.ownAction,
       teamPicks: store.teamPicks,
       announcements: store.announcements,
+      chat: store.chat,
+      ownVote: store.ownVote,
+      tally: store.tally,
+      reveals: store.reveals,
+      farewellEndsAtMs: store.farewellEndsAtMs,
       engineProblem: store.engineProblem,
     })),
   );

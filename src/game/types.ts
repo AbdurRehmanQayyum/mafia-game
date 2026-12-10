@@ -39,6 +39,34 @@ export type RoomState = Readonly<{
   timerEndsAtMs: number | null;
   /** Who received a role in the current deal. Says nothing about which role. */
   dealtUids: readonly string[];
+  /** Set once the game has ended. */
+  winner: Winner | null;
+}>;
+
+export type Winner = "town" | "mafia";
+
+/** Roles that have become public: the voted-out during play, everyone at the end. */
+export type Reveals = Readonly<Record<string, Role>>;
+
+/** Voter uid to the uid they chose, or to an abstention. */
+export type Ballots = Readonly<Record<string, string>>;
+
+/** The public record of the latest vote, written only after it has closed. */
+export type Tally = Readonly<{
+  day: number;
+  condemnedUid: string | null;
+  ballots: Ballots;
+}>;
+
+export type ChatKind = "player" | "lastwords";
+
+export type ChatMessage = Readonly<{
+  id: string;
+  uid: string;
+  name: string;
+  text: string;
+  ts: number;
+  kind: ChatKind;
 }>;
 
 export type Player = Readonly<{

@@ -10,6 +10,12 @@ export const MIN_TIMER_SECONDS = 5;
 export const MAX_TIMER_SECONDS = 600;
 /** How many announcements the feed keeps. */
 export const ANNOUNCEMENT_FEED_SIZE = 8;
+export const CHAT_MAX_LENGTH = 200;
+export const CHAT_MIN_INTERVAL_MS = 1_000;
+/** How many messages a client loads. */
+export const CHAT_HISTORY_SIZE = 100;
+/** A vote for nobody. */
+export const ABSTAIN = "abstain";
 export const MIN_PLAYERS: Readonly<Record<GameMode, number>> = { full: 5, quick: 3 };
 
 export const DEFAULT_ROLE_COUNTS: RoleCounts = {

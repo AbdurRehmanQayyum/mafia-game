@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --color-base: #0b0e14;
+  --color-panel: rgb(255 255 255 / 0.04);
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-ink: #e9ecf3;
+  --color-muted: #9aa3b5;
+
+  --color-accent: #e5484d;
+  /* Darker crimson for filled surfaces so white text stays above 4.5:1. */
+  --color-accent-strong: #c62f35;
+
+  --color-mafia: #e5484d;
+  --color-doctor: #2dd4bf;
+  --color-detective: #f5c66b;
+  --color-civilian: #94a3b8;
+
+  --animate-fog: fog-drift 28s ease-in-out infinite alternate;
+
+  @keyframes fog-drift {
+    from {
+      transform: translate3d(-12%, 0, 0);
+    }
+    to {
+      transform: translate3d(12%, 0, 0);
+    }
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-cinzel), ui-serif, Georgia, serif;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--color-base);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-detective);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@utility bg-starfield {
+  background-image:
+    radial-gradient(1px 1px at 24px 36px, rgb(255 255 255 / 0.55), transparent),
+    radial-gradient(1px 1px at 132px 88px, rgb(255 255 255 / 0.3), transparent),
+    radial-gradient(1.5px 1.5px at 208px 20px, rgb(255 255 255 / 0.4), transparent),
+    radial-gradient(1px 1px at 76px 172px, rgb(255 255 255 / 0.25), transparent),
+    radial-gradient(1px 1px at 252px 196px, rgb(255 255 255 / 0.45), transparent);
+  background-size: 280px 240px;
+}
+
+@utility bg-vignette {
+  background-image: radial-gradient(ellipse at center, transparent 35%, rgb(0 0 0 / 0.7) 100%);
+}
